@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -190,6 +191,20 @@ class PipelineCompositionTests(unittest.TestCase):
             errors, ["--source-uri and --source-retrieved-at require --workbook"]
         )
 
+    def test_with_dbt_requires_connection_variables_before_running_tasks(self) -> None:
+        errors = validate_config(
+            self.config(with_dbt=True),
+            {"DATABASE_URL": "postgresql://example", "DBT_HOST": "localhost"},
+        )
+        self.assertEqual(
+            errors,
+            [
+                "--with-dbt requires DBT_USER",
+                "--with-dbt requires DBT_PASSWORD",
+                "--with-dbt requires DBT_DATABASE",
+            ],
+        )
+
     def test_run_without_workbook_skips_optional_tasks_and_records_manual_refresh(self) -> None:
         graph = build_dag(
             {
@@ -222,6 +237,27 @@ class PipelineCompositionTests(unittest.TestCase):
         self.assertTrue(tasks.dbt_build(context).get("skipped"))
         self.assertTrue(tasks.train_model(context).get("skipped"))
         self.assertIn("manual_action", tasks.powerbi_refresh(context))
+
+    def test_dbt_task_uses_current_python_by_default(self) -> None:
+        context = TaskContext(
+            config=self.config(with_dbt=True),
+            environ={
+                "DATABASE_URL": "postgresql://example",
+                "DBT_HOST": "localhost",
+                "DBT_USER": "user",
+                "DBT_PASSWORD": "password",
+                "DBT_DATABASE": "retailpulse",
+            },
+        )
+        completed = MagicMock(returncode=0, stdout="dbt build passed\n")
+
+        with patch("retailpulse.orchestration.tasks._run", return_value=completed) as run:
+            tasks.dbt_build(context)
+
+        command = run.call_args.args[0]
+        self.assertEqual(command[0], sys.executable)
+        self.assertEqual(command[1:3], ["-c", "from dbt.cli.main import cli; cli()"])
+        self.assertEqual(command[3], "build")
 
     def test_sql_gates_task_records_per_gate_timings(self) -> None:
         context = TaskContext(

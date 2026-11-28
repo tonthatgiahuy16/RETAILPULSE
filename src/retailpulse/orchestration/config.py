@@ -25,7 +25,7 @@ class PipelineConfig:
     model_markdown_output: Path | None = None
     powerbi_evidence: Path | None = None
     dbt_profiles_dir: Path | None = None
-    dbt_executable: str = "dbt"
+    dbt_executable: str | None = None
     command_timeout_seconds: float = 900.0
     refresh_materializations: bool = True
 
@@ -48,6 +48,10 @@ def validate_config(config: PipelineConfig, environ: Mapping[str, str]) -> list[
             errors.append(f"workbook not found: {config.workbook}")
     if not environ.get(config.dsn_env):
         errors.append(f"set {config.dsn_env} before running database tasks")
+    if config.with_dbt:
+        for name in ("DBT_HOST", "DBT_USER", "DBT_PASSWORD", "DBT_DATABASE"):
+            if not environ.get(name):
+                errors.append(f"--with-dbt requires {name}")
     if config.powerbi_evidence is not None and not config.powerbi_evidence.exists():
         errors.append(f"Power BI evidence not found: {config.powerbi_evidence}")
     return errors

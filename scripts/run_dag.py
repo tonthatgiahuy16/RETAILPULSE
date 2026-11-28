@@ -43,7 +43,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--model-markdown-output", type=Path)
     parser.add_argument("--powerbi-evidence", type=Path)
     parser.add_argument("--dbt-profiles-dir", type=Path)
-    parser.add_argument("--dbt-executable", default="dbt")
+    parser.add_argument(
+        "--dbt-executable",
+        help="optional dbt CLI executable; defaults to the current Python interpreter",
+    )
     parser.add_argument("--command-timeout-seconds", type=float, default=900.0)
     parser.add_argument(
         "--skip-refresh",

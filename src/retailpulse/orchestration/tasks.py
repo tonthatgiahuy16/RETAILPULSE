@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -137,15 +138,22 @@ def dbt_build(context: TaskContext) -> Mapping[str, Any]:
     if not config.with_dbt:
         return {"skipped": True, "reason": "dbt disabled; pass --with-dbt"}
     profiles = config.dbt_profiles_dir or (config.project_root / "dbt")
-    completed = _run(
+    command = (
+        [config.dbt_executable]
+        if config.dbt_executable
+        else [sys.executable, "-c", "from dbt.cli.main import cli; cli()"]
+    )
+    command.extend(
         [
-            config.dbt_executable,
             "build",
             "--project-dir",
             str(config.project_root / "dbt"),
             "--profiles-dir",
             str(profiles),
-        ],
+        ]
+    )
+    completed = _run(
+        command,
         config,
     )
     tail = completed.stdout.strip().splitlines()[-5:]
