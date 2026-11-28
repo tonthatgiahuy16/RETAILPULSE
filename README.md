@@ -1,9 +1,18 @@
 # RetailPulse
 
+> **Live portfolio brief:** [tonthatgiahuy16.github.io/RETAILPULSE](https://tonthatgiahuy16.github.io/RETAILPULSE/)
+> **Author:** Ton That Gia Huy ([LinkedIn](https://www.linkedin.com/in/ton-that-gia-huy/))
+
 RetailPulse is a learning and portfolio project for reproducible data
 engineering, analytics, and decision support using the UCI Online Retail II
 dataset. It demonstrates a batch pipeline from an immutable source snapshot to
 PostgreSQL analytical contracts, dbt checks, and a Power BI report project.
+
+- **Scope:** 1,067,371 retail rows, 23 PostgreSQL migrations, 13 SQL reconciliation
+  gates, an in-repo DAG runner, dbt contract tests, and a 4-page Power BI PBIP report.
+- **Key finding:** Across three temporal holdout blocks, `Frequency Business`
+  matches `Logistic Regression` (all 95% bootstrap CIs cross zero; 91.0% vs 90.5%
+  Precision@20% on the final holdout), favoring the simpler rule without model-serving overhead.
 
 The project is not a production retail service. Its customer and revenue
 metrics describe the historical source snapshot; they do not represent a live
@@ -139,6 +148,13 @@ must use credentials from your local secret store, not this test service.
 
 ## Run the pipeline locally
 
+For a recorded end-to-end run with dependency ordering, retries, and optional
+dbt/model tasks, prefer `scripts/run_dag.py` in the **Recommended governed DAG
+run** section below. `scripts/run_pipeline.py` is the lower-level runner for
+migrations, optional ingestion, materialized-view refresh, and SQL gates.
+
+### Lower-level pipeline runner
+
 First obtain the source workbook from UCI under the ignored
 `data/raw/online_retail_ii/` directory. Its SHA-256 and source lineage are
 documented in `docs/data/`. Configure `DATABASE_URL` in the shell or another
@@ -170,55 +186,45 @@ Local verification reported from a developer shell, not a hosted CI run:
 `PASS=16 WARN=0 ERROR=0 SKIP=0`, covering 2 models, 12 generic tests, and 2
 singular tests. These results are date-scoped to that environment.
 
-The same operations are available as a governed DAG with dependency order,
-retries, downstream skipping, and a JSON run record:
+### Recommended governed DAG run
+
+Use this command for the normal portfolio demonstration. It records the DAG
+run, performs ingestion and SQL gates, and includes the dbt contract build:
 
 ```powershell
-python scripts/run_dag.py --output data/processed/orchestration/last_run.json
+python scripts/run_dag.py `
+  --workbook data/raw/online_retail_ii/online_retail_II.xlsx `
+  --source-uri 'https://archive.ics.uci.edu/dataset/502/online+retail+ii' `
+  --source-retrieved-at '<actual-retrieval-time-with-timezone>' `
+  --with-dbt `
+  --output data/processed/orchestration/last_run.json
 ```
 
-Add `--with-dbt` and `--train-model` to enable those optional tasks. The Power
-BI task records a manual refresh action, or verifies evidence passed with
-`--powerbi-evidence`; it never claims to refresh the report. Each run also
-appends a compact line to `data/processed/orchestration/run_history.jsonl`
-(disable with `--no-history`, redirect with `--history-output`). Summarize
-latency across runs with:
+Add `--train-model` only when model dependencies can load in the local
+environment. The Power BI task records a manual refresh action, or verifies
+evidence passed with `--powerbi-evidence`; it never claims to refresh the
+report. Each run also appends a compact line to
+`data/processed/orchestration/run_history.jsonl` (disable with `--no-history`,
+redirect with `--history-output`). Summarize latency across runs with:
 
 ```powershell
 python scripts/report_pipeline_runs.py --last 10
 ```
 
-See [`docs/architecture/ORCHESTRATION.md`](docs/architecture/ORCHESTRATION.md).
+### Latest local DAG evidence
 
-Two local DAG runs on 2026-11-10 are recorded here; both are date-scoped to that
-machine and are not CI evidence.
+`run_id 087a9f031b93` ran on 2026-11-28 against source snapshot 1: 1,067,371
+source rows reconciled to raw, 13/13 SQL gates passed, and `dbt build` recorded
+`PASS=16 WARN=0 ERROR=0 SKIP=0`. It completed in `21m 31s`; ingestion reused
+the same source hash (`SKIPPED_ALREADY_LOADED`) while refreshing eight
+materialized views. `--train-model` was intentionally disabled, so the model
+evaluation artifact remains the separate 2026-11-12 execution. Power BI stayed
+a manual action; this does not claim a Desktop or Service refresh.
 
-- `run_id 0d4bfd59b9c4`: no workbook. All 20 migrations were already applied,
-  ingestion was skipped, 12 SQL gates executed, dbt and model training were
-  disabled, and Power BI was recorded as a manual action. This proves dependency
-  wiring, skip semantics, and the run record only.
-- `run_id 8c0fc3c3e9ca`: full chain in 17 minutes. Migrations were already
-  applied; ingestion reported `SKIPPED_ALREADY_LOADED` for the same source hash
-  but still refreshed 8 materialized views (321s, dominated by
-  `dw.fct_sales_line`); 12 SQL gates took 550s; `dbt build` finished with
-  `PASS=16 WARN=0 ERROR=0 SKIP=0` in 108s; model training wrote
-  `data/processed/repurchase_model_evaluation.json` in 44s. Power BI remained a
-  manual action with no refresh evidence. Ingestion here re-used an existing
-  snapshot, so this run does not prove loading a new snapshot.
-
-Most of the wall clock is PostgreSQL work, not Python: the CLI only printed at
-the end of that run. The runner now logs `[dag] <task> started|finished` to
-stderr, and `--skip-refresh` skips the materialized-view refresh when the raw
-snapshot is unchanged. See
-[`docs/architecture/ORCHESTRATION.md`](docs/architecture/ORCHESTRATION.md).
-
-Power BI report verification on 2026-11-11 (developer screenshots, not CI):
-all four pages render with data and the source snapshot slicer is unpinned,
-confirming the PBIP metadata fix. Migration 021 repaired a self-referential
-materialized view in the cancellation candidate path, so matched and ambiguous
-candidates are now non-zero; the diagnostic chart now shows the candidate reason.
-The training step now persists model and rule-baseline metrics to
-`bi.repurchase_model_evaluation`.
+These are local, date-scoped observations rather than CI or SLA evidence. For
+the complete run history, skip semantics, SQL-gate timing baseline and PR #24
+optimization ranges, see
+[`docs/architecture/ORCHESTRATION.md`](docs/architecture/ORCHESTRATION.md#run-history-and-latency-summaries).
 
 ## Power BI project connection & validation
 
@@ -260,15 +266,16 @@ Customer ID, so `018` fact/staging equality, the `022` adjustment contract, and
 `reconciliation_data_quality` run against real rows instead of empty tables. It
 does not replace a full-snapshot ingestion.
 
-A separate `model-evaluation` CI job covers the model-to-BI path. It ingests
+A separate `model-evaluation` CI job is configured to exercise the model-to-BI
+path. It ingests
 `tests/fixtures/model_evaluation_retail.xlsx` (471 synthetic rows, 60 customers,
 two temporal cutoffs), runs the governed DAG with `--train-model`, persists the
 three evaluation rows, validates them through `bi.repurchase_model_evaluation`,
-and builds the dashboard from the same run and model artifacts. This proves the
-training, persistence, validation, and dashboard wiring in CI. It does not
-claim that the synthetic fixture's metrics describe the published Online Retail
-II snapshot or a production campaign; the dated local decision report remains
-the evidence for that snapshot.
+and builds the dashboard from the same run and model artifacts. This exercises
+the training, persistence, validation, and dashboard wiring on a synthetic CI
+fixture. It does not claim that the synthetic fixture's metrics describe the
+published Online Retail II snapshot or a production campaign; the dated local
+decision report remains the evidence for that snapshot.
 
 ## Interpretation guardrails
 

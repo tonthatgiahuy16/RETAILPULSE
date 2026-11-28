@@ -190,5 +190,5 @@ The 0.2-0.4 LR bin is the source of the often-quoted ~32% predicted vs ~46% obse
 ## Assumptions and limits
 
 - No incremental revenue or campaign cost is estimated in this report. Any later cost or revenue scenario must be labeled **simulation based on assumptions**, not actual ROI.
-- Ranking results use one source snapshot and one temporal holdout. Rolling-origin cutoffs reuse customers, so they show temporal stability but are not independent customer samples. Independent source snapshots or a pre-specified blocked evaluation are needed before operational use.
+- Primary ranking results use one source snapshot and the final temporal holdout; the three additional stability blocks reuse customers, so they show temporal stability but are not independent customer samples. Independent source snapshots or a pre-specified blocked evaluation are needed before operational use.
 - Frequency naive uses `customer_id ASC` inside frequency ties; frequency business adds monetary and recency before ID. Boundary diagnostics show how many selected customers depend on that tie rule.
