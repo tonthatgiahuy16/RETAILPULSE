@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import html
 import json
 from pathlib import Path
+import shutil
 import sys
 from typing import Any
 
@@ -102,6 +104,9 @@ def validate_and_extract_budget_data(eval_data: dict[str, Any]) -> dict[str, Any
             "fbLift": f"{fb_lift:.3f}\u00D7",
             "fbDiff": f"{diff:+.3f}%",
             "fbCi": ci_str,
+            "diffNum": round(diff, 3),
+            "ciLowerNum": round(ci_lower, 3),
+            "ciUpperNum": round(ci_upper, 3),
             "lrCount": str(selected_count),
             "lrPrecision": f"{lr_prec:.1f}%",
             "lrRecall": f"{lr_recall:.1f}%",
@@ -109,6 +114,50 @@ def validate_and_extract_budget_data(eval_data: dict[str, Any]) -> dict[str, Any
         }
 
     return budget_dict
+
+
+def extract_multi_holdout_summary(eval_data: dict[str, Any]) -> dict[str, Any]:
+    """Extract multi-holdout stability summary if present in evaluation JSON."""
+    mh = eval_data.get("multi_holdout")
+    if not isinstance(mh, dict) or not mh.get("blocks"):
+        return {
+            "blocks": "Not present in this artifact",
+            "by_budget": {},
+            "interpretation": "Multi-holdout stability evaluation is not included in this evaluation artifact.",
+        }
+
+    blocks = mh["blocks"]
+    block_ranges = [
+        f"{b.get('holdout_prediction_start_date', '?')} &rarr; {b.get('holdout_prediction_end_date', '?')}"
+        for b in blocks
+    ]
+    blocks_str = f"{len(blocks)} temporal blocks ({'; '.join(block_ranges)})"
+
+    summary = mh.get("summary", {})
+    interpretation = html.escape(
+        str(summary.get("interpretation", "No multi-holdout interpretation provided."))
+    )
+    diff_by_k = summary.get("frequency_business_minus_logistic_regression", {})
+    by_budget: dict[str, dict[str, str]] = {}
+    for k_str, label in (("0.10", "K=10%"), ("0.20", "K=20%"), ("0.30", "K=30%")):
+        stats = diff_by_k.get(k_str)
+        if isinstance(stats, dict) and "mean" in stats:
+            mean_pct = stats["mean"] * 100
+            min_pct = stats["min"] * 100
+            max_pct = stats["max"] * 100
+            by_budget[str(float(k_str))] = {
+                "label": label,
+                "metrics": (
+                    f"FB − LR Precision@K across blocks: mean {mean_pct:+.3f}% "
+                    f"(range [{min_pct:+.3f}%, {max_pct:+.3f}%])."
+                ),
+            }
+
+    return {
+        "blocks": blocks_str,
+        "by_budget": by_budget,
+        "interpretation": interpretation,
+    }
 
 
 def build_dashboard(
@@ -155,9 +204,14 @@ def build_dashboard(
     ingest_status = ingest_detail.get("status", "LOADED")
     run_source_file_id = ingest_detail.get("source_file_id")
 
-    # Check SQL gates & dbt
+    # Check SQL gates & dbt. A dashboard must never label missing or failed
+    # quality gates as passed.
     sql_task = next((t for t in run_data.get("tasks", []) if t.get("name") == "sql_gates"), None)
-    sql_gate_count = sql_task.get("detail", {}).get("count", 12) if sql_task else 12
+    if not sql_task or sql_task.get("status") != "succeeded":
+        raise ValueError("Pipeline run artifact missing successful 'sql_gates' task")
+    sql_gate_count = sql_task.get("detail", {}).get("count")
+    if not isinstance(sql_gate_count, int) or isinstance(sql_gate_count, bool) or sql_gate_count <= 0:
+        raise ValueError("Successful 'sql_gates' task must report a positive integer gate count")
 
     dbt_task = next((t for t in run_data.get("tasks", []) if t.get("name") == "dbt_build"), None)
     dbt_status = "All models & tests passed" if dbt_task and dbt_task.get("status") == "succeeded" else "Pending/Unavailable"
@@ -212,6 +266,12 @@ def build_dashboard(
 
     # Initial K=10% data for static table
     k10 = budget_dict[0.10]
+    mh_summary = extract_multi_holdout_summary(eval_data)
+    multi_holdout_json_str = json.dumps(mh_summary["by_budget"], indent=6)
+    initial_multi_holdout = mh_summary["by_budget"].get(
+        "0.1",
+        {"label": "K=10%", "metrics": "Per-block precision differences unavailable."},
+    )
 
     # 4. Perform template replacements
     replacements = {
@@ -244,6 +304,12 @@ def build_dashboard(
         "{{INITIAL_LR_PRECISION}}": k10["lrPrecision"],
         "{{INITIAL_LR_RECALL}}": k10["lrRecall"],
         "{{INITIAL_LR_LIFT}}": k10["lrLift"],
+        "{{MULTI_HOLDOUT_BLOCKS}}": mh_summary["blocks"],
+        "{{MULTI_HOLDOUT_DATA_JSON}}": multi_holdout_json_str,
+        "{{INITIAL_MULTI_HOLDOUT_LABEL}}": initial_multi_holdout["label"],
+        "{{INITIAL_MULTI_HOLDOUT_METRICS}}": initial_multi_holdout["metrics"],
+        "{{MULTI_HOLDOUT_INTERPRETATION}}": mh_summary["interpretation"],
+        "{{PROVENANCE_SCOPE_NOTE}}": html.escape(provenance_scope_note),
     }
 
     template_content = template_path.read_text(encoding="utf-8")
@@ -258,6 +324,14 @@ def build_dashboard(
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(rendered, encoding="utf-8")
+
+    source_assets = PROJECT_ROOT / "docs" / "assets" / "powerbi"
+    if source_assets.is_dir():
+        dest_assets = output_path.parent / "assets" / "powerbi"
+        dest_assets.mkdir(parents=True, exist_ok=True)
+        for asset in source_assets.iterdir():
+            if asset.is_file():
+                shutil.copy2(asset, dest_assets / asset.name)
 
     return {
         "status": "success",

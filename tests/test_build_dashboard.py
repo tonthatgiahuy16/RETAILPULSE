@@ -41,6 +41,16 @@ class BuildDashboardTests(unittest.TestCase):
         content = output_file.read_text(encoding="utf-8")
         self.assertIn("0.7152", content)
         self.assertIn("ci-dashboard-fixture", content)
+        self.assertIn("assets/powerbi/01_overview.jpg", content)
+        self.assertIn("are separate executions", content)
+        self.assertIn('class="table-scroll"', content)
+        self.assertIn('class="callout multi-holdout-callout"', content)
+        self.assertIn("object-fit: contain", content)
+        self.assertIn("1.07M rows", content)
+        self.assertIn("Power BI preview", content)
+        self.assertIn("CC BY 4.0", content)
+        self.assertIn('rel="icon"', content)
+        self.assertTrue((self.temp_path / "assets" / "powerbi" / "01_overview.jpg").exists())
         self.assertNotIn("{{", content)
 
     def test_timezone_offset_formatting_handles_various_offsets(self) -> None:
@@ -86,6 +96,84 @@ class BuildDashboardTests(unittest.TestCase):
                 run_path=RUN_FIXTURE_PATH,
                 output_path=self.temp_path / "out.html",
             )
+
+    def test_rejects_a_pipeline_record_with_failed_sql_gates(self) -> None:
+        run_payload = json.loads(RUN_FIXTURE_PATH.read_text(encoding="utf-8"))
+        for task in run_payload["tasks"]:
+            if task["name"] == "sql_gates":
+                task["status"] = "failed"
+                break
+        bad_run_file = self.temp_path / "failed_gates_run.json"
+        bad_run_file.write_text(json.dumps(run_payload), encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "successful 'sql_gates' task"):
+            build_dashboard(
+                eval_path=EVAL_FIXTURE_PATH,
+                run_path=bad_run_file,
+                output_path=self.temp_path / "out.html",
+            )
+
+    def test_rejects_a_pipeline_record_without_sql_gates(self) -> None:
+        run_payload = json.loads(RUN_FIXTURE_PATH.read_text(encoding="utf-8"))
+        run_payload["tasks"] = [task for task in run_payload["tasks"] if task["name"] != "sql_gates"]
+        bad_run_file = self.temp_path / "missing_gates_run.json"
+        bad_run_file.write_text(json.dumps(run_payload), encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "successful 'sql_gates' task"):
+            build_dashboard(
+                eval_path=EVAL_FIXTURE_PATH,
+                run_path=bad_run_file,
+                output_path=self.temp_path / "out.html",
+            )
+
+    def test_rejects_sql_gates_without_a_positive_count(self) -> None:
+        run_payload = json.loads(RUN_FIXTURE_PATH.read_text(encoding="utf-8"))
+        for task in run_payload["tasks"]:
+            if task["name"] == "sql_gates":
+                task["detail"]["count"] = 0
+                break
+        bad_run_file = self.temp_path / "zero_gates_run.json"
+        bad_run_file.write_text(json.dumps(run_payload), encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "positive integer gate count"):
+            build_dashboard(
+                eval_path=EVAL_FIXTURE_PATH,
+                run_path=bad_run_file,
+                output_path=self.temp_path / "out.html",
+            )
+
+    def test_renders_multi_holdout_summary_when_present(self) -> None:
+        eval_payload = json.loads(EVAL_FIXTURE_PATH.read_text(encoding="utf-8"))
+        eval_payload["multi_holdout"] = {
+            "blocks": [
+                {"holdout_prediction_start_date": "2010-09-16", "holdout_prediction_end_date": "2010-12-15"},
+                {"holdout_prediction_start_date": "2011-09-11", "holdout_prediction_end_date": "2011-12-10"},
+            ],
+            "summary": {
+                "interpretation": "No method has a consistent direction across blocks.",
+                "frequency_business_minus_logistic_regression": {
+                    "0.10": {"mean": -0.003, "min": -0.006, "max": 0.0},
+                    "0.20": {"mean": 0.002, "min": -0.004, "max": 0.007},
+                    "0.30": {"mean": 0.0, "min": -0.009, "max": 0.006},
+                },
+            },
+        }
+        mh_eval_file = self.temp_path / "mh_eval.json"
+        mh_eval_file.write_text(json.dumps(eval_payload), encoding="utf-8")
+        output_file = self.temp_path / "mh_out.html"
+
+        build_dashboard(
+            eval_path=mh_eval_file,
+            run_path=RUN_FIXTURE_PATH,
+            output_path=output_file,
+        )
+        content = output_file.read_text(encoding="utf-8")
+        self.assertIn("2 temporal blocks", content)
+        self.assertIn("No method has a consistent direction across blocks.", content)
+        self.assertIn("-0.300%", content)
+        self.assertIn('id="multi-holdout-metrics"', content)
+        self.assertIn("const multiHoldoutData =", content)
+        self.assertNotIn("{{", content)
 
 
 if __name__ == "__main__":
