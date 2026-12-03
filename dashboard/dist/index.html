@@ -22,24 +22,78 @@
     <style>
       :root {
         --ink: #171717;
-        --muted: #666666;
+        --muted: #525252;
         --canvas: #fafafa;
         --panel: #ffffff;
-        --line: #ebebeb;
-        --blue: #171717;
-        --blue-tint: #f5f5f5;
-        --teal: #297a3a;
-        --teal-tint: #f2f8f2;
-        --amber: #8a5a00;
-        --amber-tint: #fff9e8;
+        --line: #e5e5e5;
+        --accent: #1e40af;
+        --accent-tint: #eff6ff;
+        --blue: #1e40af;
+        --blue-tint: #eff6ff;
+        --teal: #15803d;
+        --teal-tint: #f0fdf4;
+        --amber: #a16207;
+        --amber-tint: #fefce8;
         --rose: #b42318;
-        --purple: #4d4d4d;
-        --purple-tint: #f5f5f5;
+        --purple: #4338ca;
+        --purple-tint: #eef2ff;
         --shadow: none;
       }
       * { box-sizing: border-box; }
       html { scroll-behavior: smooth; }
       :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+      section[id], div[id] { scroll-margin-top: 68px; }
+      .jump-nav {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        background: rgba(250, 250, 250, 0.94);
+        backdrop-filter: blur(8px);
+        border-bottom: 1px solid var(--line);
+      }
+      .jump-nav-inner {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 0 24px;
+        height: 48px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+      .jump-brand {
+        font-size: 0.98rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: var(--ink);
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .jump-links {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .jump-links::-webkit-scrollbar { display: none; }
+      .jump-links a {
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 0.82rem;
+        font-weight: 600;
+        white-space: nowrap;
+        padding: 6px 0;
+        transition: color 0.15s ease;
+      }
+      .jump-links a:hover { color: var(--ink); }
+      .evidence-link {
+        color: var(--accent);
+        text-decoration: underline;
+        text-decoration-color: #bfdbfe;
+        text-underline-offset: 2px;
+      }
+      .evidence-link:hover { text-decoration-color: var(--accent); }
       body {
         margin: 0;
         color: var(--ink);
@@ -53,7 +107,7 @@
         align-items: flex-start;
         justify-content: space-between;
         gap: 24px;
-        padding: 64px 0 56px;
+        padding: 44px 0 40px;
         border-bottom: 1px solid var(--line);
       }
       .eyebrow {
@@ -95,6 +149,7 @@
       .snapshot-bar {
         display: flex;
         flex-wrap: wrap;
+        align-items: center;
         gap: 0;
         margin: 0;
         border-bottom: 1px solid var(--line);
@@ -106,11 +161,65 @@
         border-right: 1px solid var(--line);
         border-radius: 0;
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        font-size: 0.72rem;
+        font-size: 0.74rem;
         font-weight: 500;
         letter-spacing: 0.01em;
-        padding: 13px 16px 13px 0;
-        margin: 0 16px 0 0;
+        padding: 12px 14px 12px 0;
+        margin: 0 14px 0 0;
+      }
+      .chip.stack-chip {
+        color: var(--ink);
+        font-weight: 600;
+      }
+      .chip:last-child { border-right: 0; margin-right: 0; }
+      .exec-summary {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0;
+        margin-top: 24px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--panel);
+      }
+      .exec-col {
+        padding: 20px 22px;
+        border-right: 1px solid var(--line);
+      }
+      .exec-col:last-child { border-right: 0; }
+      .exec-col h3 {
+        margin: 6px 0 8px;
+        font-size: 0.98rem;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+      .exec-col p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.85rem;
+        line-height: 1.5;
+      }
+      .pbi-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 16px;
+      }
+      .pbi-tab {
+        border: 1px solid var(--line);
+        background: #fafafa;
+        color: var(--muted);
+        border-radius: 4px;
+        padding: 6px 10px;
+        font-size: 0.76rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+      .pbi-tab:hover { color: var(--ink); border-color: #cbd5e1; }
+      .pbi-tab[aria-pressed="true"] {
+        background: var(--accent);
+        color: #ffffff;
+        border-color: var(--accent);
       }
 
       /* Sections & Cards */
@@ -144,6 +253,12 @@
         font-weight: 750;
         letter-spacing: 0.05em;
         text-transform: uppercase;
+      }
+      .metric-val,
+      .audit-val,
+      .comparison-table td,
+      .waterfall {
+        font-variant-numeric: tabular-nums;
       }
       .metric-val {
         margin: 8px 0 6px;
@@ -565,12 +680,147 @@
         font-weight: 600;
         letter-spacing: 0.065em;
       }
+      .metric-val,
+      .audit-val,
+      .comparison-table td,
+      .waterfall {
+        font-variant-numeric: tabular-nums;
+      }
       .metric-val { font-size: 2.15rem; font-weight: 500; }
       .metric-note { font-size: 0.82rem; }
       .provenance-meta { font-size: 0.78rem; }
       .lineage-card { border-radius: 6px; box-shadow: none; padding: 24px; }
       .flow-grid { gap: 0; }
-      .flow-node { position: relative; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: transparent; padding: 12px 18px 12px 14px; }
+      .flow-node {
+        position: relative;
+        border: 0;
+        border-right: 1px solid var(--line);
+        border-radius: 0;
+        background: transparent;
+        padding: 14px 18px 14px 14px;
+        text-align: left;
+        font: inherit;
+        cursor: pointer;
+        transition: background 0.15s ease, box-shadow 0.15s ease;
+      }
+      .flow-node:hover { background: #f8fafc; }
+      .flow-node[aria-pressed="true"] {
+        background: var(--accent-tint);
+        box-shadow: inset 0 2px 0 var(--accent);
+      }
+      .flow-node[aria-pressed="true"] b { color: var(--accent); }
+      .lineage-inspector {
+        margin-top: 16px;
+        padding: 16px 18px;
+        background: #fafafa;
+        border: 1px solid var(--line);
+        border-left: 3px solid var(--accent);
+        border-radius: 0 6px 6px 0;
+      }
+      .inspector-head {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .inspector-head strong { font-size: 0.94rem; color: var(--ink); }
+      .inspector-scope {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.74rem;
+        color: var(--accent);
+        font-weight: 600;
+      }
+      .inspector-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        margin-top: 10px;
+        font-size: 0.82rem;
+      }
+      .inspector-item span {
+        display: block;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.7rem;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted);
+        margin-bottom: 2px;
+      }
+      .waterfall-svg {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .lightbox {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        background: rgba(15, 23, 42, 0.86);
+        backdrop-filter: blur(4px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
+      .lightbox[hidden] { display: none; }
+      .lightbox-dialog {
+        width: min(1040px, 100%);
+        max-height: 92vh;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+      .lightbox-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      .lightbox-title { font-size: 0.92rem; font-weight: 600; color: var(--ink); }
+      .lightbox-actions { display: flex; align-items: center; gap: 6px; }
+      .lightbox-btn {
+        border: 1px solid var(--line);
+        background: var(--panel);
+        color: var(--ink);
+        border-radius: 4px;
+        padding: 6px 10px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      .lightbox-btn:hover { border-color: var(--accent); color: var(--accent); }
+      .lightbox-stage {
+        background: #f5f5f5;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 12px;
+        overflow: auto;
+      }
+      .lightbox-stage img {
+        max-width: 100%;
+        max-height: 68vh;
+        object-fit: contain;
+        display: block;
+      }
+      .lightbox-foot {
+        padding: 10px 16px;
+        border-top: 1px solid var(--line);
+        font-size: 0.82rem;
+        color: var(--muted);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+      }
       .flow-node:not(:last-child)::after {
         content: "\2192";
         position: absolute;
@@ -613,8 +863,13 @@
         grid-template-columns: 118px minmax(180px, 1fr) 215px;
         align-items: center;
         gap: 16px;
+        width: 100%;
         padding: 7px 10px;
+        border: 0;
         border-radius: 5px;
+        background: transparent;
+        text-align: left;
+        font: inherit;
         cursor: pointer;
         transition: background 0.12s ease;
       }
@@ -648,7 +903,7 @@
         top: 50%;
         height: 2px;
         transform: translateY(-50%);
-        background: #9ca3af;
+        background: #6b7280;
       }
       .forest-whisker::before, .forest-whisker::after {
         content: "";
@@ -700,7 +955,7 @@
       .audit-val { font-weight: 500; }
       .btn-group { border-radius: 6px; background: #f5f5f5; padding: 3px; }
       .btn-pill { border-radius: 4px; font-weight: 500; }
-      .btn-pill.active { background: #171717; box-shadow: none; }
+      .btn-pill.active { background: var(--accent); box-shadow: none; }
       .comparison-table th { background: #fafafa; }
       .callout { border-left-color: #171717; border-radius: 0; background: #f5f5f5; color: #333333; }
       .multi-holdout-callout { border: 1px solid var(--line); border-left: 3px solid #171717; }
@@ -738,7 +993,9 @@
       .product-strip + .metrics-4 { margin-top: 18px; }
       @media (max-width: 900px) {
         .metrics-4 { grid-template-columns: repeat(2, 1fr); }
-        .two-col, .flow-grid, .gallery-grid, .viz-bars { grid-template-columns: 1fr; }
+        .two-col, .flow-grid, .gallery-grid, .viz-bars, .exec-summary, .inspector-grid { grid-template-columns: 1fr; }
+        .exec-col { border-right: 0; border-bottom: 1px solid var(--line); }
+        .exec-col:last-child { border-bottom: 0; }
         .header-actions { justify-content: flex-start; margin-top: 14px; }
         .hero-thesis { grid-template-columns: 1fr; gap: 16px; }
         .product-strip { grid-template-columns: 1fr; }
@@ -757,6 +1014,7 @@
         .metrics-4 .card:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
       }
       @media (max-width: 600px) {
+        .jump-nav-inner { padding: 0 16px; }
         .shell { padding: 24px 16px 48px; }
         .section { margin-top: 48px; }
         header { display: block; }
@@ -765,14 +1023,36 @@
         .metrics-4 .card, .metrics-4 .card:nth-child(2) { border-right: 0; border-bottom: 1px solid var(--line); }
         .metrics-4 .card:last-child { border-bottom: 0; }
         .donut-wrap { flex-direction: column; }
+        .bar-row { grid-template-columns: 1fr auto; gap: 6px 12px; }
+        .bar-row .track { grid-column: 1 / -1; order: 3; }
+        .btn-pill, .action-btn, .pbi-tab { min-height: 44px; }
         .forest-row { grid-template-columns: 1fr; gap: 6px; }
         .forest-val { text-align: left; }
         .forest-axis { grid-template-columns: 1fr; }
         .forest-axis > :first-child, .forest-axis > :last-child { display: none; }
       }
+      @media (prefers-reduced-motion: reduce) {
+        html { scroll-behavior: auto; }
+        *, *::before, *::after {
+          transition-duration: 0.01ms !important;
+          animation-duration: 0.01ms !important;
+        }
+      }
     </style>
   </head>
   <body>
+    <nav class="jump-nav" aria-label="Section navigation">
+      <div class="jump-nav-inner">
+        <a class="jump-brand" href="#">RetailPulse</a>
+        <div class="jump-links">
+          <a href="#summary">Summary</a>
+          <a href="#architecture">Architecture</a>
+          <a href="#audit">Audit Proof</a>
+          <a href="#model-decision">Model Decision</a>
+          <a href="#powerbi-gallery">Power BI</a>
+        </div>
+      </div>
+    </nav>
     <main class="shell">
       <header>
         <div>
@@ -795,12 +1075,16 @@
         </div>
       </header>
 
-      <div class="snapshot-bar">
+      <div class="snapshot-bar" aria-label="Tech stack and verified scope">
+        <span class="chip stack-chip">Python 3.13</span>
+        <span class="chip stack-chip">PostgreSQL</span>
+        <span class="chip stack-chip">dbt Core</span>
+        <span class="chip stack-chip">Power BI PBIP</span>
+        <span class="chip stack-chip">GitHub Actions CI</span>
         <span class="chip">1.07M rows</span>
         <span class="chip">23 migrations</span>
         <span class="chip">13 / 13 SQL gates</span>
         <span class="chip">dbt 16 / 16 pass</span>
-        <span class="chip">4 Power BI pages</span>
       </div>
 
       <!-- Static Artifact Notice -->
@@ -811,7 +1095,7 @@
         </div>
       </div>
 
-      <section class="hero-thesis" aria-label="Decision finding">
+      <section class="hero-thesis" id="summary" aria-label="Decision finding">
         <div>
           <p class="eyebrow">Decision finding</p>
           <h2>Frequency Business is simpler. It is not proven better.</h2>
@@ -819,17 +1103,41 @@
         <p>Across three temporal holdout blocks, the precision ordering changes and every per-block bootstrap interval includes zero. The project therefore recommends a transparent rule as a candidate, not a causal or production claim.</p>
       </section>
 
+      <section class="exec-summary" aria-label="30-second executive summary">
+        <div class="exec-col">
+          <p class="eyebrow">01 / Business Question</p>
+          <h3>Fixed-Budget Retention Priority</h3>
+          <p>Under a capped outreach budget (Top 10–30% customers), does Logistic Regression justify ML serving overhead over a transparent frequency-based ranking rule?</p>
+        </div>
+        <div class="exec-col">
+          <p class="eyebrow">02 / Engineering Ownership</p>
+          <h3>Solo End-to-End Pipeline</h3>
+          <p>Designed <a class="evidence-link" href="https://github.com/tonthatgiahuy16/RETAILPULSE/tree/master/migrations" target="_blank" rel="noopener noreferrer">23 PostgreSQL migrations</a>, SHA-256 ingestion, an in-repo <a class="evidence-link" href="https://github.com/tonthatgiahuy16/RETAILPULSE/blob/master/scripts/run_dag.py" target="_blank" rel="noopener noreferrer">DAG runner</a>, 13 SQL reconciliation gates, dbt contract tests, and 4 Power BI pages.</p>
+        </div>
+        <div class="exec-col">
+          <p class="eyebrow">03 / Data &amp; Contract Rigor</p>
+          <h3>Separated Evidence &amp; Scope</h3>
+          <p>Retains 243,007 guest rows in revenue marts, isolates heuristic cancellations as diagnostic-only, and separates pipeline runs from model backtests.</p>
+        </div>
+      </section>
+
       <section class="product-strip" aria-label="Power BI preview">
         <div class="product-strip-copy">
           <div>
             <p class="eyebrow">Power BI preview</p>
-            <h3>Four governed report pages, backed by the same contracts.</h3>
-            <p>Overview, customer lifecycle, data quality, and historical model evaluation are delivered as a versioned PBIP project.</p>
+            <h3 id="pbi-preview-title">Page 1: Overview — 604 Published Days</h3>
+            <p id="pbi-preview-desc">Event-date gross sales (&pound;20.81m), net transactions (&pound;19.29m), and daily trend backed by PostgreSQL <code>bi.*</code> semantic views.</p>
+            <div class="pbi-tabs" role="group" aria-label="Power BI report pages">
+              <button type="button" class="pbi-tab" aria-pressed="true" onclick="setPbiPreview(0, this)">Overview</button>
+              <button type="button" class="pbi-tab" aria-pressed="false" onclick="setPbiPreview(1, this)">Lifecycle</button>
+              <button type="button" class="pbi-tab" aria-pressed="false" onclick="setPbiPreview(2, this)">Data Quality</button>
+              <button type="button" class="pbi-tab" aria-pressed="false" onclick="setPbiPreview(3, this)">Model Eval</button>
+            </div>
           </div>
-          <a class="action-btn" style="align-self: flex-start; margin-top: 18px;" href="#powerbi-gallery">View all 4 pages</a>
+          <a class="action-btn" style="align-self: flex-start; margin-top: 18px;" href="#powerbi-gallery">View full gallery</a>
         </div>
-        <a href="assets/powerbi/01_overview.jpg" target="_blank" rel="noopener noreferrer">
-          <img src="assets/powerbi/01_overview.jpg" alt="Power BI overview page preview" width="1024" height="589" />
+        <a id="pbi-preview-link" href="assets/powerbi/01_overview.jpg" onclick="openLightbox(currentPbiIdx, this); return false;">
+          <img id="pbi-preview-img" src="assets/powerbi/01_overview.jpg" alt="Power BI Page 1: Overview preview" width="1024" height="589" />
         </a>
       </section>
 
@@ -842,7 +1150,7 @@
           <div class="provenance-meta">
             <b>Source:</b> <code>mart.revenue_daily</code> / <code>bi.sales_daily</code><br />
             <b>Grain:</b> Snapshot 1 &times; 604 published days (2009–2011)<br />
-            <b>Contract:</b> <code>docs/architecture/MART_REVENUE_DAILY.md</code>
+            <b>Contract:</b> <a class="evidence-link" href="https://github.com/tonthatgiahuy16/RETAILPULSE/blob/master/docs/architecture/MART_REVENUE_DAILY.md" target="_blank" rel="noopener noreferrer"><code>docs/architecture/MART_REVENUE_DAILY.md</code></a>
           </div>
         </article>
         <article class="card">
@@ -852,7 +1160,7 @@
           <div class="provenance-meta">
             <b>Source:</b> <code>mart.revenue_daily.net_transaction_amount</code><br />
             <b>Calculation:</b> &pound;20.81m gross &minus; &pound;1.53m signed cancellations<br />
-            <b>Contract:</b> <code>docs/architecture/KPI_DICTIONARY.md:28</code>
+            <b>Contract:</b> <a class="evidence-link" href="https://github.com/tonthatgiahuy16/RETAILPULSE/blob/master/docs/architecture/KPI_DICTIONARY.md#L28" target="_blank" rel="noopener noreferrer"><code>docs/architecture/KPI_DICTIONARY.md:28</code></a>
           </div>
         </article>
         <article class="card">
@@ -862,7 +1170,7 @@
           <div class="provenance-meta">
             <b>Source:</b> <code>int.customer_purchase_event_snapshot</code><br />
             <b>Grain:</b> <code>(customer_id, invoice_no)</code> &bull; Snapshot 1<br />
-            <b>Contract:</b> <code>docs/architecture/CUSTOMER_PURCHASE_EVENT.md</code>
+            <b>Contract:</b> <a class="evidence-link" href="https://github.com/tonthatgiahuy16/RETAILPULSE/blob/master/docs/architecture/CUSTOMER_PURCHASE_EVENT.md" target="_blank" rel="noopener noreferrer"><code>docs/architecture/CUSTOMER_PURCHASE_EVENT.md</code></a>
           </div>
         </article>
         <article class="card">
@@ -872,40 +1180,41 @@
           <div class="provenance-meta">
             <b>Source:</b> <code>mart.customer_rfm_snapshot</code> / <code>bi.customer_lifecycle_snapshot</code><br />
             <b>Grain:</b> Unique <code>customer_id</code> in Snapshot 1<br />
-            <b>Contract:</b> <code>docs/architecture/CUSTOMER_RFM_SNAPSHOT.md</code>
+            <b>Contract:</b> <a class="evidence-link" href="https://github.com/tonthatgiahuy16/RETAILPULSE/blob/master/docs/architecture/CUSTOMER_RFM_SNAPSHOT.md" target="_blank" rel="noopener noreferrer"><code>docs/architecture/CUSTOMER_RFM_SNAPSHOT.md</code></a>
           </div>
         </article>
       </section>
 
       <!-- Section 1: Lineage & System Architecture -->
-      <section class="section">
+      <section class="section" id="architecture">
         <div class="section-head">
           <h2>1. Data Lineage &amp; Pipeline Architecture</h2>
           <p>PostgreSQL migrations and views own transformation logic. dbt acts as a contract test suite and documentation adapter.</p>
         </div>
         <div class="lineage-card">
-          <div class="flow-grid">
-            <div class="flow-node">
+          <div class="flow-grid" role="group" aria-label="Pipeline layers">
+            <button type="button" class="flow-node" aria-pressed="true" onclick="selectLayer(0, this)">
               <b>1. Excel Snapshot</b>
               <span>Source workbook (.xlsx) validated against source manifest SHA-256.</span>
-            </div>
-            <div class="flow-node">
+            </button>
+            <button type="button" class="flow-node" aria-pressed="false" onclick="selectLayer(1, this)">
               <b>2. Python Ingestion</b>
-              <span>Streaming batch loader (`ops.source_file`) with duplicate protection.</span>
-            </div>
-            <div class="flow-node">
+              <span>Streaming batch loader (<code>ops.source_file</code>) with duplicate protection.</span>
+            </button>
+            <button type="button" class="flow-node" aria-pressed="false" onclick="selectLayer(2, this)">
               <b>3. PostgreSQL Raw</b>
-              <span>Immutable `raw.online_retail_ii` preserves every row and sheet location.</span>
-            </div>
-            <div class="flow-node">
+              <span>Immutable <code>raw.online_retail_ii</code> preserves every row and sheet location.</span>
+            </button>
+            <button type="button" class="flow-node" aria-pressed="false" onclick="selectLayer(3, this)">
               <b>4. Stg / Int / Mart / DW</b>
-              <span>PostgreSQL views &amp; materialized relations (`stg`, `int`, `mart`, `dw`).</span>
-            </div>
-            <div class="flow-node">
+              <span>PostgreSQL views &amp; materialized relations (<code>stg</code>, <code>int</code>, <code>mart</code>, <code>dw</code>).</span>
+            </button>
+            <button type="button" class="flow-node" aria-pressed="false" onclick="selectLayer(4, this)">
               <b>5. Decision &amp; BI Views</b>
-              <span>Curated `bi.*` semantic views feeding Power BI PBIP and model evaluation.</span>
-            </div>
+              <span>Curated <code>bi.*</code> semantic views feeding Power BI PBIP and model evaluation.</span>
+            </button>
           </div>
+          <div id="lineage-inspector" class="lineage-inspector" aria-live="polite"></div>
           <div class="dbt-banner">
             <strong>Architecture Boundary:</strong> PostgreSQL migrations and views own all transactional transformations.
             <code>dbt</code> operates alongside PostgreSQL as an adapter to verify data contracts (schema tests, uniqueness, accepted values) and expose lineage, not as the transformation engine.
@@ -914,7 +1223,7 @@
       </section>
 
       <!-- Section 2: Two Distinct Evidence Clusters -->
-      <section class="section">
+      <section class="section" id="audit">
         <div class="section-head">
           <h2>2. Audit Evidence &amp; Provenance</h2>
           <p>Two distinct evidence clusters from recorded run logs and model evaluation artifacts. Kept separate by date and operational scope.</p>
@@ -994,30 +1303,34 @@
         </div>
         <div class="grid two-col">
           <article class="card">
-            <div class="chart-head"><b>Transaction Composition</b><span>GBP, rounded</span></div>
+            <div class="chart-head"><b>Transaction Composition</b><span>Waterfall &bull; GBP, rounded</span></div>
             <div class="waterfall">
-              <div class="bar-row">
-                <span>Gross sales</span>
-                <div class="track"><div class="fill fill-blue" style="width: 100%;"></div></div>
-                <span style="text-align: right; font-weight: 700;">&pound;20.81m</span>
-              </div>
-              <div class="bar-row">
-                <span>Cancellations</span>
-                <div class="track"><div class="fill fill-rose" style="width: 7.3%;"></div></div>
-                <span style="text-align: right; font-weight: 700;">&minus;&pound;1.53m</span>
-              </div>
-              <div class="bar-row">
-                <span>Net amount</span>
-                <div class="track"><div class="fill fill-teal" style="width: 92.7%;"></div></div>
-                <span style="text-align: right; font-weight: 700;">&pound;19.29m</span>
-              </div>
+              <svg class="waterfall-svg" viewBox="0 0 460 176" role="img" aria-label="Transaction composition waterfall: Gross sales 20.81 million pounds, minus 1.53 million cancellations (-7.3 percent), equals 19.29 million pounds net amount (92.7 percent)">
+                <line x1="20" y1="142" x2="440" y2="142" stroke="#e5e5e5" stroke-width="1" />
+                <!-- Gross sales: 100% (y=32 to y=142, height=110) -->
+                <text x="82" y="23" text-anchor="middle" font-size="12" font-weight="700" fill="#171717">&pound;20.81m</text>
+                <rect x="40" y="32" width="84" height="110" fill="#1e40af" rx="2" />
+                <text x="82" y="160" text-anchor="middle" font-size="11" fill="#525252">Gross sales</text>
+                <!-- Connector Gross top -> Cancellation top -->
+                <line x1="124" y1="32" x2="188" y2="32" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 3" />
+                <!-- Cancellations: -7.3% (y=32 to y=42, height=10) -->
+                <text x="230" y="23" text-anchor="middle" font-size="12" font-weight="700" fill="#b42318">&minus;&pound;1.53m (&minus;7.3%)</text>
+                <rect x="188" y="32" width="84" height="10" fill="#b42318" rx="2" />
+                <text x="230" y="160" text-anchor="middle" font-size="11" fill="#525252">Cancellations</text>
+                <!-- Connector Cancellation bottom -> Net top -->
+                <line x1="272" y1="42" x2="336" y2="42" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 3" />
+                <!-- Net amount: 92.7% (y=42 to y=142, height=100) -->
+                <text x="378" y="33" text-anchor="middle" font-size="12" font-weight="700" fill="#15803d">&pound;19.29m (92.7%)</text>
+                <rect x="336" y="42" width="84" height="100" fill="#15803d" rx="2" />
+                <text x="378" y="160" text-anchor="middle" font-size="11" fill="#525252">Net amount</text>
+              </svg>
             </div>
             <p style="margin: 14px 0 0; color: var(--muted); font-size: 0.83rem;">
               Coverage: 824,364 rows carry Customer ID (77.2%); 243,007 guest rows remain in revenue rather than being discarded.
             </p>
             <div class="provenance-meta">
               <b>Source:</b> <code>stg.online_retail_transaction</code> (1,067,371 rows)<br />
-              <b>Contract:</b> Missing customer IDs retained in revenue marts; excluded from customer marts (<code>docs/architecture/STAGING_TRANSACTION_MODEL.md</code>).
+              <b>Contract:</b> Missing customer IDs retained in revenue marts; excluded from customer marts (<a class="evidence-link" href="https://github.com/tonthatgiahuy16/RETAILPULSE/blob/master/docs/architecture/STAGING_TRANSACTION_MODEL.md" target="_blank" rel="noopener noreferrer"><code>docs/architecture/STAGING_TRANSACTION_MODEL.md</code></a>).
             </div>
           </article>
           <!-- Right Card: Cancellation Evidence -->
@@ -1041,14 +1354,14 @@
             </p>
             <div class="provenance-meta">
               <b>Source:</b> <code>bi.cancellation_diagnostic</code> &bull; <code>int.cancellation_match_resolution</code> (19,494 cancellation rows)<br />
-              <b>Contract:</b> Heuristic candidate edge resolution (<code>docs/architecture/CANCELLATION_MATCH_CANDIDATES.md</code>).
+              <b>Contract:</b> Heuristic candidate edge resolution (<a class="evidence-link" href="https://github.com/tonthatgiahuy16/RETAILPULSE/blob/master/docs/architecture/CANCELLATION_MATCH_CANDIDATES.md" target="_blank" rel="noopener noreferrer"><code>docs/architecture/CANCELLATION_MATCH_CANDIDATES.md</code></a>).
             </div>
           </article>
         </div>
       </section>
 
       <!-- Section 4: Machine Learning & Decision Comparison -->
-      <section class="section">
+      <section class="section" id="model-decision">
         <div class="section-head">
           <h2>4. Model Evaluation &amp; Fixed-Capacity Ranking</h2>
           <p>Evaluating repurchase prediction under two separate contracts: threshold-independent holdout classification and budget-constrained ranking.</p>
@@ -1087,7 +1400,7 @@
         <article class="card" style="margin-top: 18px;">
           <div class="chart-head" style="flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
             <div>
-              <b style="display: block; font-size: 1.05rem;">Fixed-Capacity Ranking Comparison &bull; Budget K: <span id="budget-label" style="color: var(--blue);">10% (K = 279 customers)</span></b>
+              <b style="display: block; font-size: 1.05rem;">Fixed-Capacity Ranking Comparison &bull; Budget K: <span id="budget-label" aria-live="polite" style="color: var(--blue);">10% (K = 279 customers)</span></b>
               <span style="font-size: 0.82rem; color: var(--muted);">Switch budget capacity slice K below to inspect ranking yield, recall, and lift.</span>
             </div>
             <!-- Discrete 10/20/30% Budget Buttons right above the table -->
@@ -1121,7 +1434,7 @@
                 <th>95% Bootstrap CI</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody aria-live="polite">
               <tr>
                 <td><strong>Frequency Business</strong></td>
                 <td>Frequency DESC, monetary DESC, recency ASC, customer_id ASC</td>
@@ -1154,7 +1467,7 @@
 
           <div class="callout multi-holdout-callout" style="margin-top: 12px;">
             <strong>Multi-Holdout Stability &mdash; <span id="multi-holdout-label">K=10%</span> (3 temporal blocks (2010-09-16 &rarr; 2010-12-15; 2011-03-15 &rarr; 2011-06-13; 2011-09-11 &rarr; 2011-12-10)):</strong>
-            <div id="multi-holdout-metrics" style="margin-top: 4px;">FB − LR Precision@K across blocks: mean -0.316% (range [-0.597%, +0.000%]).</div>
+            <div id="multi-holdout-metrics" aria-live="polite" style="margin-top: 4px;">FB − LR Precision@K across blocks: mean -0.316% (range [-0.597%, +0.000%]).</div>
             <div style="margin-top: 4px;">The observed precision@K ordering changes across blocks; no method has a consistent direction. No per-block bootstrap interval excludes zero at any tested capacity. The blocks share customers, so their mean is a stability summary, not an independent-sample confidence interval, and this remains a historical backtest rather than campaign uplift.</div>
           </div>
         </article>
@@ -1194,28 +1507,28 @@
             Static previews from the local Power BI Project (<a href="https://github.com/tonthatgiahuy16/RETAILPULSE/tree/master/powerbi" target="_blank" rel="noopener noreferrer" style="color: var(--blue); font-weight: 600;"><code>powerbi/RetailPulse.pbip</code></a>). Click any page to inspect full resolution:
           </p>
           <div class="gallery-grid">
-            <a class="gallery-card" href="assets/powerbi/01_overview.jpg" target="_blank" rel="noopener noreferrer">
+            <a class="gallery-card" href="assets/powerbi/01_overview.jpg" onclick="openLightbox(0, this); return false;">
               <img src="assets/powerbi/01_overview.jpg" alt="Power BI Page 1: Overview" loading="lazy" />
               <div class="gallery-caption">
                 <strong>Page 1: Overview (<code>retailpulse_overview</code>)</strong>
                 <span>Event-date gross sales, net transactions, and daily trend across 604 days.</span>
               </div>
             </a>
-            <a class="gallery-card" href="assets/powerbi/02_customer_lifecycle.jpg" target="_blank" rel="noopener noreferrer">
+            <a class="gallery-card" href="assets/powerbi/02_customer_lifecycle.jpg" onclick="openLightbox(1, this); return false;">
               <img src="assets/powerbi/02_customer_lifecycle.jpg" alt="Power BI Page 2: Customer Lifecycle" loading="lazy" />
               <div class="gallery-caption">
                 <strong>Page 2: Customer Lifecycle (<code>retailpulse_customer</code>)</strong>
                 <span>RFM segmentation, dense cohort retention, and illustrative priority tiers.</span>
               </div>
             </a>
-            <a class="gallery-card" href="assets/powerbi/03_data_quality.jpg" target="_blank" rel="noopener noreferrer">
+            <a class="gallery-card" href="assets/powerbi/03_data_quality.jpg" onclick="openLightbox(2, this); return false;">
               <img src="assets/powerbi/03_data_quality.jpg" alt="Power BI Page 3: Data Quality" loading="lazy" />
               <div class="gallery-caption">
                 <strong>Page 3: Data Quality (<code>retailpulse_quality</code>)</strong>
                 <span>Missing Customer ID trends, cancellation candidate matching, and snapshot audit.</span>
               </div>
             </a>
-            <a class="gallery-card" href="assets/powerbi/04_repurchase_model_evaluation.png" target="_blank" rel="noopener noreferrer">
+            <a class="gallery-card" href="assets/powerbi/04_repurchase_model_evaluation.png" onclick="openLightbox(3, this); return false;">
               <img src="assets/powerbi/04_repurchase_model_evaluation.png" alt="Power BI Page 4: Repurchase Model Evaluation" loading="lazy" />
               <div class="gallery-caption">
                 <strong>Page 4: Model Evaluation (<code>retailpulse_model_evaluation</code>)</strong>
@@ -1240,6 +1553,27 @@
         </p>
       </footer>
     </main>
+
+    <div id="pbi-lightbox" class="lightbox" role="dialog" aria-modal="true" aria-labelledby="lightbox-title" hidden>
+      <div class="lightbox-dialog">
+        <div class="lightbox-bar">
+          <span id="lightbox-title" class="lightbox-title"></span>
+          <div class="lightbox-actions">
+            <button type="button" class="lightbox-btn" onclick="stepLightbox(-1)" aria-label="Previous page">&larr; Prev</button>
+            <button type="button" class="lightbox-btn" onclick="stepLightbox(1)" aria-label="Next page">Next &rarr;</button>
+            <a id="lightbox-raw-link" class="lightbox-btn" href="#" target="_blank" rel="noopener noreferrer">Open full image</a>
+            <button type="button" id="lightbox-close-btn" class="lightbox-btn" onclick="closeLightbox()" aria-label="Close modal">Close &times;</button>
+          </div>
+        </div>
+        <div class="lightbox-stage">
+          <img id="lightbox-img" src="" alt="" />
+        </div>
+        <div class="lightbox-foot">
+          <span id="lightbox-desc"></span>
+          <span id="lightbox-counter" style="font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;"></span>
+        </div>
+      </div>
+    </div>
 
     <!-- Lightweight interaction for the 3 discrete budget levels -->
     <script>
@@ -1360,7 +1694,7 @@
           const ciClean = row.data.fbCi.replace(' (includes 0)', '');
           const kLabel = Math.round(row.k * 100);
           return `
-            <div class="forest-row ${isActive ? 'is-active' : ''}" onclick="setBudget(${row.k}, document.querySelectorAll('.btn-pill')[${keys.indexOf(row.k)}])">
+            <button type="button" class="forest-row ${isActive ? 'is-active' : ''}" aria-pressed="${isActive ? 'true' : 'false'}" onclick="setBudget(${row.k}, document.querySelectorAll('.btn-pill')[${keys.indexOf(row.k)}])">
               <span class="forest-label">Budget K = ${kLabel}%</span>
               <div class="forest-track">
                 <div class="forest-zero" style="left: 50%;"></div>
@@ -1368,7 +1702,7 @@
                 <div class="forest-dot" style="left: ${dotPct.toFixed(2)}%;"></div>
               </div>
               <span class="forest-val">${row.data.fbDiff} ${ciClean}</span>
-            </div>
+            </button>
           `;
         }).join('');
 
@@ -1384,6 +1718,165 @@
       }
 
       renderForestPlot(0.10);
+
+      let currentPbiIdx = 0;
+      let lastLightboxTrigger = null;
+
+      const lineageLayers = [
+        {
+          title: "Layer 1: Immutable Source Snapshot",
+          scope: "1,067,371 source rows (2 sheets)",
+          relation: "online_retail_II.xlsx (Snapshot 1)",
+          control: "SHA-256 manifest verification before load; raw workbook kept immutable.",
+          linkText: "docs/data/SOURCE_AND_LICENSE.md",
+          linkUrl: "https://github.com/tonthatgiahuy16/RETAILPULSE/blob/master/docs/data/SOURCE_AND_LICENSE.md"
+        },
+        {
+          title: "Layer 2: Python Streaming Ingestion & DAG",
+          scope: "Same-hash skip & rollback safe",
+          relation: "ops.source_file + scripts/run_dag.py",
+          control: "Batch loader tracks file hash, retries failed tasks, and writes run_id audit JSON.",
+          linkText: "scripts/run_dag.py",
+          linkUrl: "https://github.com/tonthatgiahuy16/RETAILPULSE/blob/master/scripts/run_dag.py"
+        },
+        {
+          title: "Layer 3: PostgreSQL Raw Storage",
+          scope: "1,067,371 / 1,067,371 exact match",
+          relation: "raw.online_retail_ii",
+          control: "Preserves every row, sheet name, and row index without silent deduplication.",
+          linkText: "migrations/",
+          linkUrl: "https://github.com/tonthatgiahuy16/RETAILPULSE/tree/master/migrations"
+        },
+        {
+          title: "Layer 4: Stg / Int / Mart / DW Contracts",
+          scope: "36,969 events \u2022 5,878 RFM customers",
+          relation: "stg.online_retail_transaction \u2192 mart.*",
+          control: "23 SQL migrations, 13 SQL reconciliation gates, and 16 dbt contract tests.",
+          linkText: "docs/architecture/STAGING_TRANSACTION_MODEL.md",
+          linkUrl: "https://github.com/tonthatgiahuy16/RETAILPULSE/blob/master/docs/architecture/STAGING_TRANSACTION_MODEL.md"
+        },
+        {
+          title: "Layer 5: Semantic BI & Decision Layer",
+          scope: "604 published days \u2022 4 PBIP pages",
+          relation: "bi.sales_daily / bi.customer_lifecycle_snapshot",
+          control: "Read-only semantic views consumed by Power BI PBIP and holdout backtests.",
+          linkText: "powerbi/",
+          linkUrl: "https://github.com/tonthatgiahuy16/RETAILPULSE/tree/master/powerbi"
+        }
+      ];
+
+      function selectLayer(idx, btn) {
+        const layer = lineageLayers[idx];
+        const box = document.getElementById('lineage-inspector');
+        if (!layer || !box) return;
+        document.querySelectorAll('.flow-node').forEach(el => el.setAttribute('aria-pressed', 'false'));
+        if (btn) btn.setAttribute('aria-pressed', 'true');
+        box.innerHTML = `
+          <div class="inspector-head">
+            <strong>${layer.title}</strong>
+            <span class="inspector-scope">${layer.scope}</span>
+          </div>
+          <div class="inspector-grid">
+            <div class="inspector-item"><span>Relation / Artifact</span><code>${layer.relation}</code></div>
+            <div class="inspector-item"><span>Contract &amp; Gate</span>${layer.control}</div>
+            <div class="inspector-item"><span>Source in GitHub</span><a class="evidence-link" href="${layer.linkUrl}" target="_blank" rel="noopener noreferrer"><code>${layer.linkText}</code></a></div>
+          </div>
+        `;
+      }
+
+      const pbiPages = [
+        {
+          title: "Page 1: Overview — 604 Published Days",
+          descHtml: "Event-date gross sales (&pound;20.81m), net transactions (&pound;19.29m), and daily trend backed by PostgreSQL <code>bi.*</code> semantic views.",
+          descText: "Event-date gross sales (\u00a320.81m), net transactions (\u00a319.29m), and daily trend backed by PostgreSQL bi.* semantic views.",
+          img: "assets/powerbi/01_overview.jpg",
+          alt: "Power BI Page 1: Overview preview"
+        },
+        {
+          title: "Page 2: Customer Lifecycle — 5,878 RFM Customers",
+          descHtml: "RFM segmentation, dense cohort retention, and illustrative priority tiers over identified customer purchase events.",
+          descText: "RFM segmentation, dense cohort retention, and illustrative priority tiers over identified customer purchase events.",
+          img: "assets/powerbi/02_customer_lifecycle.jpg",
+          alt: "Power BI Page 2: Customer Lifecycle preview"
+        },
+        {
+          title: "Page 3: Data Quality — Audit & Missingness",
+          descHtml: "Missing Customer ID trends (22.8% guest rows), cancellation candidate matching, and snapshot manifest reconciliation.",
+          descText: "Missing Customer ID trends (22.8% guest rows), cancellation candidate matching, and snapshot manifest reconciliation.",
+          img: "assets/powerbi/03_data_quality.jpg",
+          alt: "Power BI Page 3: Data Quality preview"
+        },
+        {
+          title: "Page 4: Model Evaluation — Historical Backtest",
+          descHtml: "Binary classification contract comparing <code>frequency_gte_2_baseline</code>, <code>logistic_regression</code>, and <code>log1p_sensitivity</code> (evaluated 2026-11-12).",
+          descText: "Binary classification contract comparing frequency_gte_2_baseline, logistic_regression, and log1p_sensitivity (evaluated 2026-11-12).",
+          img: "assets/powerbi/04_repurchase_model_evaluation.png",
+          alt: "Power BI Page 4: Repurchase Model Evaluation preview"
+        }
+      ];
+
+      function setPbiPreview(idx, btn) {
+        const page = pbiPages[idx];
+        if (!page) return;
+        currentPbiIdx = idx;
+        document.querySelectorAll('.pbi-tab').forEach(el => el.setAttribute('aria-pressed', 'false'));
+        btn.setAttribute('aria-pressed', 'true');
+        document.getElementById('pbi-preview-title').textContent = page.title;
+        document.getElementById('pbi-preview-desc').innerHTML = page.descHtml;
+        document.getElementById('pbi-preview-link').href = page.img;
+        const img = document.getElementById('pbi-preview-img');
+        img.src = page.img;
+        img.alt = page.alt;
+      }
+
+      function renderLightbox(idx) {
+        const page = pbiPages[idx];
+        if (!page) return;
+        currentPbiIdx = idx;
+        document.getElementById('lightbox-title').textContent = page.title;
+        document.getElementById('lightbox-desc').textContent = page.descText;
+        document.getElementById('lightbox-counter').textContent = `${idx + 1} / ${pbiPages.length}`;
+        document.getElementById('lightbox-raw-link').href = page.img;
+        const img = document.getElementById('lightbox-img');
+        img.src = page.img;
+        img.alt = page.alt;
+      }
+
+      function openLightbox(idx, triggerEl) {
+        lastLightboxTrigger = triggerEl || document.activeElement;
+        renderLightbox(idx);
+        const modal = document.getElementById('pbi-lightbox');
+        modal.hidden = false;
+        document.getElementById('lightbox-close-btn').focus();
+      }
+
+      function closeLightbox() {
+        const modal = document.getElementById('pbi-lightbox');
+        if (modal.hidden) return;
+        modal.hidden = true;
+        if (lastLightboxTrigger && typeof lastLightboxTrigger.focus === 'function') {
+          lastLightboxTrigger.focus();
+        }
+      }
+
+      function stepLightbox(delta) {
+        const nextIdx = (currentPbiIdx + delta + pbiPages.length) % pbiPages.length;
+        renderLightbox(nextIdx);
+      }
+
+      document.getElementById('pbi-lightbox').addEventListener('click', (e) => {
+        if (e.target.id === 'pbi-lightbox') closeLightbox();
+      });
+
+      document.addEventListener('keydown', (e) => {
+        const modal = document.getElementById('pbi-lightbox');
+        if (modal.hidden) return;
+        if (e.key === 'Escape') closeLightbox();
+        if (e.key === 'ArrowLeft') stepLightbox(-1);
+        if (e.key === 'ArrowRight') stepLightbox(1);
+      });
+
+      selectLayer(0, document.querySelector('.flow-node'));
     </script>
   </body>
 </html>
