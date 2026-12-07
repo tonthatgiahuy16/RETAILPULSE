@@ -30,8 +30,36 @@ models:
               arguments:
                 values: [NOT_EVALUATED, NOT_APPLICABLE]
 
+  - name: int_eligible_sale_line
+    description: >-
+      SALE-only intermediate view over stg_online_retail_transaction preserving
+      row lineage, customer/product identifiers, event date, and sales amount.
+      Excluded from revenue mart because revenue also tracks signed cancellations.
+    tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [source_file_id, sheet_name, source_row_number]
+    columns:
+      - name: source_file_id
+        tests: [not_null]
+      - name: sheet_name
+        tests: [not_null]
+      - name: source_row_number
+        tests: [not_null]
+      - name: sales_amount
+        tests: [not_null]
+      - name: transaction_class
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [SALE]
+
   - name: mart_revenue_daily
-    description: Event-date transaction revenue by immutable snapshot, not accounting revenue.
+    description: >-
+      Incremental event-date transaction revenue by immutable snapshot built
+      from dbt staging; excludes adjustments and quarantine rows while keeping
+      signed cancellations. Not accounting revenue.
     tests:
       - unique_combination_of_columns:
           arguments:
@@ -39,7 +67,49 @@ models:
     columns:
       - name: source_file_id
         tests: [not_null]
+      - name: source_sha256
+        tests: [not_null]
+      - name: event_date
+        tests: [not_null]
+      - name: gross_sales_amount
+        tests: [not_null]
+      - name: cancellation_signed_amount
+        tests: [not_null]
+      - name: net_transaction_amount
+        tests: [not_null]
+      - name: transaction_row_count
+        tests: [not_null]
+      - name: missing_customer_id_row_count
+        tests: [not_null]
+
+  - name: bi_sales_daily
+    description: >-
+      Thin BI view projection over mart_revenue_daily in analytics_bi.sales_daily
+      with missing_customer_id_share and interpretation guardrails.
+    tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [source_file_id, event_date]
+    columns:
+      - name: source_file_id
+        tests: [not_null]
+      - name: source_sha256
+        tests: [not_null]
       - name: event_date
         tests: [not_null]
       - name: net_transaction_amount
         tests: [not_null]
+      - name: missing_customer_id_share
+        tests: [not_null]
+      - name: revenue_interpretation
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [EVENT_DATE_TRANSACTION_AMOUNT_NOT_ACCOUNTING_REVENUE]
+      - name: cancellation_interpretation
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [CANCELLATION_CANDIDATES_ARE_NOT_CONFIRMED_RETURNS]

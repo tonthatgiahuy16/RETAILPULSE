@@ -7,24 +7,33 @@ calls it. Airflow is intentionally not part of this slice.
 
 ## Graph
 
-```
+```text
 validate_inputs
       |
    migrate
       |
-   ingest            (optional: skipped when no workbook is supplied)
+   ingest                       (optional: skipped when no workbook is supplied)
+      |
+  dbt_build                     (default; omitted in --without-dbt diagnostic mode)
+      |
+dbt_publish_validation
+      |
+mark_dbt_snapshot_published
       |
   sql_gates
-   /       \
-dbt_build  train_model   (both optional, enabled by flags)
-   \       /
-powerbi_refresh          (manual gate; never claims a refresh)
+   /      \
+  |    train_model              (optional: skipped unless --train-model)
+   \      /
+powerbi_refresh                 (manual gate; never claims a refresh)
 ```
 
 Every database task opens its own connection, so a retry does not reuse a
 connection left in a failed transaction. `migrate` calls the same
 `apply_migrations` ledger; `ingest` reuses `ingest_workbook` and the
-materialized-view refresh; `sql_gates` runs `tests/sql/*.sql`.
+materialized-view refresh; `dbt_build` runs the dbt staging, intermediate, mart,
+and BI models; `dbt_publish_validation` checks dbt reconciliation before
+`mark_dbt_snapshot_published` records `PUBLISHED` in
+`ops.dbt_snapshot_publication`; and `sql_gates` runs `tests/sql/*.sql`.
 
 ## Run one pipeline
 
@@ -37,11 +46,14 @@ python scripts/run_dag.py `
   --source-retrieved-at '<actual-retrieval-time-with-timezone>'
 ```
 
-Optional tasks:
+`dbt` runs by default. Optional flags:
 
 ```powershell
-# include dbt build and model training
-python scripts/run_dag.py --workbook <path> --source-uri <uri> --source-retrieved-at <ts> --with-dbt --train-model
+# include model training alongside the default dbt-governed run
+python scripts/run_dag.py --workbook <path> --source-uri <uri> --source-retrieved-at <ts> --train-model
+
+# diagnostic raw ingestion only (stops after ingest; skips dbt, sql_gates, train_model, and powerbi_refresh)
+python scripts/run_dag.py --workbook <path> --source-uri <uri> --source-retrieved-at <ts> --without-dbt
 ```
 
 Use `--model-output` and `--model-markdown-output` to keep generated model
@@ -49,12 +61,13 @@ artifacts outside the tracked default paths, for example in a CI artifact
 directory. The `model-evaluation` CI job uses a synthetic fixture to exercise
 training, persistence, BI validation, and dashboard compilation.
 
-Without `--workbook`, `ingest` is skipped and the run applies migrations and
-SQL gates only. Use `--dry-run` to print the topological order without a
-database or credentials:
+Without `--workbook`, `ingest` is skipped and the default run continues through
+dbt, publication, and SQL gates. Use `--dry-run` to print the topological order
+without a database or credentials:
 
 ```powershell
 python scripts/run_dag.py --dry-run
+python scripts/run_dag.py --dry-run --without-dbt
 ```
 
 ## Retry, skip, and alert behavior
@@ -91,6 +104,7 @@ Verifying evidence is not a refresh. The run record keeps that distinction in
   "started_at": "…",
   "finished_at": "…",
   "status": "succeeded | failed",
+  "publishable": true,
   "tasks": [
     {"name": "sql_gates", "status": "succeeded", "attempts": 1, "elapsed_seconds": 0.4, "detail": {}, "error": null, "blocked": false, "skipped_reason": null}
   ],
@@ -98,7 +112,10 @@ Verifying evidence is not a refresh. The run record keeps that distinction in
 }
 ```
 
-The same JSON is printed to stdout. CI uploads its run record as an artifact.
+`publishable` is `true` only when the run has no failed/blocked task and
+`mark_dbt_snapshot_published` succeeded for at least one source snapshot; it
+is `false` for diagnostic `--without-dbt` runs and all skipped/failed publish
+paths. The same JSON is printed to stdout. CI uploads its run record as an artifact.
 `sql_gates.detail.timings` records one `{name, elapsed_seconds}` entry per SQL
 gate, and `ingest.detail.materialized_view_timings` records one per refreshed
 view. These detail fields are what make latency attribution possible.

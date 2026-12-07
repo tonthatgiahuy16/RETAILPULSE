@@ -88,6 +88,7 @@ class RunRecord:
     status: str
     tasks: list[TaskResult]
     manual_actions: list[dict[str, str]] = field(default_factory=list)
+    publishable: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -95,6 +96,7 @@ class RunRecord:
             "started_at": self.started_at,
             "finished_at": self.finished_at,
             "status": self.status,
+            "publishable": self.publishable,
             "tasks": [task.to_dict() for task in self.tasks],
             "manual_actions": self.manual_actions,
         }
@@ -252,6 +254,14 @@ class Dag:
             for result in tasks
             if result.detail.get("manual_action")
         ]
+        publish_task = results.get("mark_dbt_snapshot_published")
+        actually_published = (
+            not failed
+            and publish_task is not None
+            and publish_task.status == "succeeded"
+            and publish_task.detail.get("publishable") is True
+            and bool(publish_task.detail.get("published_source_file_ids"))
+        )
         return RunRecord(
             run_id=uuid4().hex[:12],
             started_at=_iso(run_started),
@@ -259,6 +269,7 @@ class Dag:
             status="failed" if failed else "succeeded",
             tasks=tasks,
             manual_actions=manual_actions,
+            publishable=actually_published,
         )
 
 

@@ -156,15 +156,39 @@ class PipelineCompositionTests(unittest.TestCase):
                 "validate_inputs",
                 "migrate",
                 "ingest",
-                "sql_gates",
                 "dbt_build",
+                "dbt_publish_validation",
+                "mark_dbt_snapshot_published",
+                "sql_gates",
                 "train_model",
                 "powerbi_refresh",
             ),
         )
         deps = {task.name: task.depends_on for task in graph.tasks}
-        self.assertEqual(deps["sql_gates"], ("ingest",))
-        self.assertEqual(deps["powerbi_refresh"], ("dbt_build", "train_model"))
+        self.assertEqual(deps["dbt_build"], ("ingest",))
+        self.assertEqual(deps["dbt_publish_validation"], ("dbt_build",))
+        self.assertEqual(deps["mark_dbt_snapshot_published"], ("dbt_publish_validation",))
+        self.assertEqual(deps["sql_gates"], ("mark_dbt_snapshot_published",))
+        self.assertEqual(deps["powerbi_refresh"], ("sql_gates", "train_model"))
+
+    def test_diagnostic_graph_excludes_sql_gates_model_and_bi(self) -> None:
+        graph = build_dag(with_dbt=False)
+        self.assertEqual(graph.order(), ("validate_inputs", "migrate", "ingest"))
+        record = build_dag(
+            {
+                "validate_inputs": lambda context: {"ok": True},
+                "migrate": lambda context: {"ok": True},
+                "ingest": lambda context: {"skipped": True},
+            },
+            with_dbt=False,
+        ).run(
+            TaskContext(
+                config=self.config(with_dbt=False),
+                environ={"DATABASE_URL": "postgresql://example"},
+            ),
+        )
+        self.assertEqual(record.status, "succeeded")
+        self.assertFalse(record.to_dict()["publishable"])
 
     def test_validate_config_reports_all_input_errors(self) -> None:
         missing = PROJECT_ROOT / "data" / "raw" / "does-not-exist.xlsx"
@@ -184,7 +208,11 @@ class PipelineCompositionTests(unittest.TestCase):
 
     def test_source_arguments_require_a_workbook(self) -> None:
         errors = validate_config(
-            self.config(source_uri="https://example.test", source_retrieved_at=None),
+            self.config(
+                source_uri="https://example.test",
+                source_retrieved_at=None,
+                with_dbt=False,
+            ),
             {"DATABASE_URL": "postgresql://example"},
         )
         self.assertEqual(
@@ -210,18 +238,41 @@ class PipelineCompositionTests(unittest.TestCase):
             {
                 "validate_inputs": lambda context: {"ok": True},
                 "migrate": lambda context: {"ok": True},
+                "dbt_build": lambda context: {"dbt_run_id": "run-1", "publishable": True},
+                "dbt_publish_validation": lambda context: {
+                    "skipped": True,
+                    "reason": "no published raw snapshot to validate",
+                    "publishable": False,
+                },
+                "mark_dbt_snapshot_published": lambda context: {
+                    "skipped": True,
+                    "reason": "no validated snapshots to publish",
+                    "publishable": False,
+                },
                 "sql_gates": lambda context: {"ok": True},
             }
         )
         record = graph.run(
             TaskContext(
                 config=self.config(),
-                environ={"DATABASE_URL": "postgresql://example"},
+                environ={
+                    "DATABASE_URL": "postgresql://example",
+                    "DBT_HOST": "localhost",
+                    "DBT_USER": "user",
+                    "DBT_PASSWORD": "password",
+                    "DBT_DATABASE": "retailpulse",
+                },
             )
         )
         by_name = {task.name: task for task in record.tasks}
         self.assertEqual(record.status, "succeeded")
-        for name in ("ingest", "dbt_build", "train_model"):
+        self.assertFalse(record.to_dict()["publishable"])
+        for name in (
+            "ingest",
+            "dbt_publish_validation",
+            "mark_dbt_snapshot_published",
+            "train_model",
+        ):
             with self.subTest(task=name):
                 self.assertEqual(by_name[name].status, "skipped")
                 self.assertFalse(by_name[name].blocked)
@@ -229,14 +280,189 @@ class PipelineCompositionTests(unittest.TestCase):
         self.assertTrue(record.manual_actions[0]["action"].startswith("Open powerbi/"))
 
     def test_optional_tasks_skip_cleanly_with_default_handlers(self) -> None:
-        config = self.config()
+        config = self.config(with_dbt=False)
         context = TaskContext(
             config=config, environ={"DATABASE_URL": "postgresql://example"}
         )
         self.assertEqual(tasks.ingest(context), {"skipped": True, "reason": "no workbook supplied"})
         self.assertTrue(tasks.dbt_build(context).get("skipped"))
+        self.assertFalse(tasks.dbt_build(context).get("publishable"))
+        self.assertTrue(tasks.dbt_publish_validation(context).get("skipped"))
+        self.assertTrue(tasks.mark_dbt_snapshot_published(context).get("skipped"))
         self.assertTrue(tasks.train_model(context).get("skipped"))
-        self.assertIn("manual_action", tasks.powerbi_refresh(context))
+        with self.assertRaisesRegex(RuntimeError, "non-publishable"):
+            tasks.powerbi_refresh(context)
+
+    def test_dbt_failure_records_failed_publication_audit(self) -> None:
+        cursor = MagicMock()
+        cursor.fetchall.return_value = [(3,)]
+        connection = MagicMock()
+        connection.cursor.return_value = cursor
+        context = TaskContext(
+            config=self.config(with_dbt=True),
+            environ={
+                "DATABASE_URL": "postgresql://example",
+                "DBT_HOST": "localhost",
+                "DBT_USER": "user",
+                "DBT_PASSWORD": "password",
+                "DBT_DATABASE": "retailpulse",
+            },
+            artifacts={"ingest": {"source_file_id": 3, "skipped": False}},
+        )
+        with patch(
+            "retailpulse.orchestration.tasks._run",
+            side_effect=RuntimeError("dbt test failed"),
+        ), patch(
+            "retailpulse.pipeline_runner.connect_from_dsn",
+            return_value=connection,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "dbt test failed"):
+                tasks.dbt_build(context)
+
+        executed_sql = cursor.execute.call_args_list[-1].args[0].lower()
+        self.assertIn("insert into ops.dbt_snapshot_publication", executed_sql)
+        self.assertIn("'failed'", executed_sql)
+        connection.commit.assert_called_once()
+
+    def test_build_dashboard_rejects_non_publishable_run_record(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "build_dashboard", PROJECT_ROOT / "scripts" / "build_dashboard.py"
+        )
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with project_temp_directory() as directory:
+            root = Path(directory)
+            eval_path = root / "eval.json"
+            run_path = root / "run.json"
+            template_path = root / "template.html"
+            template_path.write_text("<html></html>", encoding="utf-8")
+            eval_path.write_text(
+                json.dumps({"generated_at_utc": "2026-11-12T00:00:00+00:00"}),
+                encoding="utf-8",
+            )
+            run_path.write_text(
+                json.dumps(
+                    {
+                        "started_at": "2026-11-12T00:00:00+00:00",
+                        "publishable": False,
+                        "status": "succeeded",
+                        "tasks": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "non-publishable"):
+                module.build_dashboard(
+                    eval_path,
+                    run_path,
+                    template_path,
+                    root / "out.html",
+                )
+
+    def test_dbt_or_validation_failure_blocks_publish_marker(self) -> None:
+        mark_calls: list[str] = []
+        graph = build_dag(
+            {
+                "validate_inputs": lambda context: {"ok": True},
+                "migrate": lambda context: {"ok": True},
+                "ingest": lambda context: {"source_file_id": 7},
+                "dbt_build": lambda context: {"dbt_run_id": "run-1", "publishable": True},
+                "dbt_publish_validation": lambda context: (_ for _ in ()).throw(
+                    RuntimeError("reconciliation mismatch")
+                ),
+                "mark_dbt_snapshot_published": lambda context: mark_calls.append("called")
+                or {"ok": True},
+                "sql_gates": lambda context: {"ok": True},
+            }
+        )
+        record = graph.run(
+            TaskContext(
+                config=self.config(with_dbt=True),
+                environ={"DATABASE_URL": "postgresql://example"},
+            )
+        )
+        by_name = {task.name: task for task in record.tasks}
+        self.assertEqual(record.status, "failed")
+        self.assertFalse(record.to_dict()["publishable"])
+        self.assertEqual(by_name["dbt_publish_validation"].status, "failed")
+        self.assertEqual(by_name["mark_dbt_snapshot_published"].status, "skipped")
+        self.assertTrue(by_name["mark_dbt_snapshot_published"].blocked)
+        self.assertEqual(by_name["sql_gates"].status, "skipped")
+        self.assertTrue(by_name["sql_gates"].blocked)
+        self.assertEqual(mark_calls, [])
+
+    def test_governed_run_is_publishable_only_when_publication_succeeds(self) -> None:
+        graph = build_dag(
+            {
+                "validate_inputs": lambda context: {"ok": True},
+                "migrate": lambda context: {"ok": True},
+                "ingest": lambda context: {"source_file_id": 1},
+                "dbt_build": lambda context: {"dbt_run_id": "run-1", "publishable": True},
+                "dbt_publish_validation": lambda context: {
+                    "publishable": True,
+                    "dbt_run_id": "run-1",
+                    "validated_snapshots": [{"source_file_id": 1}],
+                },
+                "mark_dbt_snapshot_published": lambda context: {
+                    "publishable": True,
+                    "dbt_run_id": "run-1",
+                    "published_source_file_ids": [1],
+                    "inserted_source_file_ids": [],
+                },
+                "sql_gates": lambda context: {"ok": True},
+            }
+        )
+        record = graph.run(
+            TaskContext(
+                config=self.config(with_dbt=True),
+                environ={"DATABASE_URL": "postgresql://example"},
+            )
+        )
+        self.assertEqual(record.status, "succeeded")
+        self.assertTrue(record.to_dict()["publishable"])
+
+    def test_mark_dbt_snapshot_published_uses_idempotent_insert(self) -> None:
+        cursor = MagicMock()
+        cursor.fetchone.side_effect = [(3,), None, (True,)]
+        connection = MagicMock()
+        connection.cursor.return_value = cursor
+        context = TaskContext(
+            config=self.config(with_dbt=True),
+            environ={"DATABASE_URL": "postgresql://example"},
+            artifacts={
+                "dbt_publish_validation": {
+                    "dbt_run_id": "run-abc",
+                    "validated_snapshots": [
+                        {
+                            "source_file_id": 3,
+                            "staging_row_count": 168,
+                            "revenue_mart_row_count": 12,
+                            "bi_row_count": 12,
+                        },
+                        {
+                            "source_file_id": 4,
+                            "staging_row_count": 100,
+                            "revenue_mart_row_count": 5,
+                            "bi_row_count": 5,
+                        },
+                    ],
+                }
+            },
+        )
+        with patch("retailpulse.pipeline_runner.connect_from_dsn", return_value=connection):
+            detail = tasks.mark_dbt_snapshot_published(context)
+
+        self.assertTrue(detail["publishable"])
+        self.assertEqual(detail["published_source_file_ids"], [3, 4])
+        self.assertEqual(detail["inserted_source_file_ids"], [3])
+        executed_sql = cursor.execute.call_args_list[0].args[0].lower()
+        self.assertIn("on conflict (source_file_id) where status = 'published' do nothing", executed_sql)
+        restored_sql = cursor.execute.call_args_list[-1].args[0].lower()
+        self.assertIn("create or replace view bi.sales_daily as", restored_sql)
+        connection.commit.assert_called_once()
 
     def test_dbt_task_uses_current_python_by_default(self) -> None:
         context = TaskContext(

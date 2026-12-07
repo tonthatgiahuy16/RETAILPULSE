@@ -8,8 +8,9 @@ engineering, analytics, and decision support using the UCI Online Retail II
 dataset. It demonstrates a batch pipeline from an immutable source snapshot to
 PostgreSQL analytical contracts, dbt checks, and a Power BI report project.
 
-- **Scope:** 1,067,371 retail rows, 23 PostgreSQL migrations, 13 SQL reconciliation
-  gates, an in-repo DAG runner, dbt contract tests, and a 4-page Power BI PBIP report.
+- **Scope:** 1,067,371 retail rows, 26 PostgreSQL migrations, 13 SQL reconciliation
+  gates, an in-repo DAG runner, four dbt models with contract tests, and a 4-page
+  Power BI PBIP report.
 - **Key finding:** Across three temporal holdout blocks, `Frequency Business`
   matches `Logistic Regression` (all 95% bootstrap CIs cross zero; 91.0% vs 90.5%
   Precision@20% on the final holdout), favoring the simpler rule without model-serving overhead.
@@ -25,10 +26,10 @@ RetailPulse/
 ├── .env.example           # environment-variable names only; no local secrets
 ├── .github/workflows/    # CI: pipeline verification and model-evaluation job
 ├── docker-compose.integration.yml  # disposable loopback PostgreSQL for integration tests
-├── migrations/           # 23 PostgreSQL migrations; source of truth for schema and contracts
+├── migrations/           # 26 PostgreSQL migrations; source of truth for schema and contracts
 ├── src/retailpulse/      # Python package: ingestion, modeling, orchestration
 ├── scripts/              # CLI entry points: pipeline, DAG, model, dashboard, validation
-├── dbt/                  # dbt adapter models/tests over published PostgreSQL relations
+├── dbt/                  # dbt staging/mart transformations and contract tests
 ├── tests/                # unit/integration tests, SQL gates, synthetic fixtures
 ├── powerbi/              # Power BI Project (PBIP) report; reads the PostgreSQL bi schema
 ├── dashboard/            # static HTML portfolio brief: template, build engine, dist
@@ -54,15 +55,20 @@ refresh by itself.
 ## What is in the repository
 
 - Immutable source tracking and PostgreSQL raw, staging, warehouse, mart, and
-  decision contracts, with lineage and reconciliation gates.
+  decision contracts, with lineage and reconciliation gates. Raw rows stream
+  through PostgreSQL `COPY FROM STDIN`; see the dated local
+  [ingestion benchmark](docs/benchmarks/INGESTION_EXECUTEMANY_VS_COPY.md).
 - A migration runner, automated tests, and GitHub Actions checks using an
   isolated PostgreSQL service.
 - An in-repo DAG runner with dependencies, retries, downstream skipping, a JSON
   run record, and an optional failure webhook. See
   [`docs/architecture/ORCHESTRATION.md`](docs/architecture/ORCHESTRATION.md).
-- dbt adapter views and contract tests over the existing PostgreSQL contracts.
-  dbt is a verification and lineage layer; migrations remain the source of
-  truth for transformation logic. See [`dbt/README.md`](dbt/README.md).
+- dbt owns typed/classified incremental staging, the SALE-only intermediate
+  view, the incremental `mart_revenue_daily` aggregation, and
+  `analytics_bi.sales_daily`, which serves `bi.sales_daily` after the
+  `ops.dbt_snapshot_publication` gate. Migration `002`/`003` relations remain
+  temporary reconciliation references and rollback targets. See
+  [`dbt/README.md`](dbt/README.md).
 - A read-only PostgreSQL `bi` semantic layer and a Power BI Project (PBIP)
   report with Overview, Customer lifecycle, Data quality, and historical model
   evaluation pages.
@@ -179,12 +185,13 @@ claim that the database is available or current in another environment.
 
 Local verification reported from a developer shell, not a hosted CI run:
 
-- On 2026-11-11, `python -m unittest tests.test_postgres_pipeline_integration -v`
-  ran against the isolated local `retailpulse_test` database and reported
-  `Ran 4 tests in 1.937s` followed by `OK`.
-- On 2026-11-10, `dbt build --project-dir dbt --profiles-dir dbt` finished with
-`PASS=16 WARN=0 ERROR=0 SKIP=0`, covering 2 models, 12 generic tests, and 2
-singular tests. These results are date-scoped to that environment.
+- On 2026-12-07, a reported clean-DB run on `retailpulse_test` applied
+  migrations `001`–`026`, ingested the 168-row fixture, completed `dbt build`
+  for four models and their tests in 8.4 seconds, published the dbt snapshot,
+  and passed all 13 SQL gates.
+- On the same date, a reported full suite run with
+  `RETAILPULSE_INTEGRATION_TEST=1` reported `118/118` passing. These results
+  are date-scoped local evidence, not a hosted CI claim.
 
 ### Recommended governed DAG run
 
@@ -211,7 +218,7 @@ redirect with `--history-output`). Summarize latency across runs with:
 python scripts/report_pipeline_runs.py --last 10
 ```
 
-### Latest local DAG evidence
+### Historical full-snapshot local DAG evidence
 
 `run_id 087a9f031b93` ran on 2026-11-28 against source snapshot 1: 1,067,371
 source rows reconciled to raw, 13/13 SQL gates passed, and `dbt build` recorded
@@ -260,10 +267,12 @@ bootstrap, a deterministic fixture ingestion
 the governed DAG, and `dbt build`. The `py_compile` and `git diff --check`
 checks above are manual/local and are not part of the GitHub Actions workflow.
 
-The fixture is synthetic and small (165 rows). It covers `SALE`,
-`CANCELLATION`, `ADJUSTMENT` (both zero- and non-zero-price), and a missing
-Customer ID, so `018` fact/staging equality, the `022` adjustment contract, and
-`reconciliation_data_quality` run against real rows instead of empty tables. It
+The fixture is synthetic and small (168 rows). It covers `SALE`,
+`CANCELLATION`, `ADJUSTMENT` (both zero- and non-zero-price), a missing
+Customer ID, an invalid timestamp that must quarantine, and valid space- and
+fractional-second timestamps. Thus `018` fact/staging equality, the `022`
+adjustment contract, and `reconciliation_data_quality` run against real rows
+instead of empty tables. It
 does not replace a full-snapshot ingestion.
 
 A separate `model-evaluation` CI job is configured to exercise the model-to-BI

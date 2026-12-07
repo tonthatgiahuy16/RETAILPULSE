@@ -192,6 +192,8 @@ def build_dashboard(
 
     run_id = run_data.get("run_id", "unknown")
     run_status = run_data.get("status", "unknown").upper()
+    if run_data.get("publishable") is False:
+        raise ValueError("Cannot build dashboard from a non-publishable (--without-dbt) run record")
 
     # Check ingestion details
     ingest_task = next((t for t in run_data.get("tasks", []) if t.get("name") == "ingest"), None)

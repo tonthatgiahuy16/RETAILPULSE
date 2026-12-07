@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -26,13 +26,16 @@ EXPECTED_HEADERS = (
     "Customer ID",
     "Country",
 )
-RAW_INSERT_BATCH_SIZE = 1_000
+
+
+class CopyWriter(Protocol):
+    def write_row(self, row: Sequence[Any]) -> Any: ...
 
 
 class DatabaseCursor(Protocol):
     def execute(self, query: str, parameters: tuple[Any, ...] | None = None) -> Any: ...
 
-    def executemany(self, query: str, parameters: list[tuple[Any, ...]]) -> Any: ...
+    def copy(self, statement: str) -> AbstractContextManager[CopyWriter]: ...
 
     def fetchone(self) -> tuple[Any, ...] | None: ...
 
@@ -173,25 +176,19 @@ def _stream_raw_rows(
     source_file_id: int,
     batch_id: UUID,
 ) -> int:
-    insert_sql = """
-        insert into raw.online_retail_line (
+    copy_sql = """
+        copy raw.online_retail_line (
             source_file_id, sheet_name, source_row_number, first_ingestion_batch_id,
             invoice_no_raw, stock_code_raw, description_raw, quantity_raw, invoice_date_raw,
             unit_price_raw, customer_id_raw, country_raw
-        ) values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) from stdin
     """
-    pending_rows: list[tuple[Any, ...]] = []
     source_row_count = 0
 
-    for sheet_name, source_row_number, values in iter_workbook_raw_rows(workbook_path):
-        pending_rows.append((source_file_id, sheet_name, source_row_number, batch_id, *values))
-        source_row_count += 1
-        if len(pending_rows) == RAW_INSERT_BATCH_SIZE:
-            cursor.executemany(insert_sql, pending_rows)
-            pending_rows.clear()
-
-    if pending_rows:
-        cursor.executemany(insert_sql, pending_rows)
+    with cursor.copy(copy_sql) as copy:
+        for sheet_name, source_row_number, values in iter_workbook_raw_rows(workbook_path):
+            copy.write_row((source_file_id, sheet_name, source_row_number, batch_id, *values))
+            source_row_count += 1
 
     return source_row_count
 

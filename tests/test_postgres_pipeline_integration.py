@@ -16,6 +16,8 @@ import threading
 import unittest
 from uuid import uuid4
 
+from psycopg import errors as psycopg_errors
+
 from retailpulse.pipeline_runner import (
     apply_migrations,
     connect_from_dsn,
@@ -128,6 +130,43 @@ class PostgresPipelineIntegrationTests(unittest.TestCase):
         finally:
             connection.close()
         self.assertEqual(ledger_count, 1)
+
+    def test_source_file_cannot_have_two_successful_ingestion_batches(self) -> None:
+        connection = connect_from_dsn(self.dsn)
+        try:
+            apply_migrations(connection, PROJECT_ROOT / "migrations")
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    insert into ops.source_file (
+                        sha256, source_uri, original_filename, byte_size,
+                        source_retrieved_at, expected_row_count
+                    ) values (%s, %s, %s, %s, now(), %s)
+                    returning source_file_id
+                    """,
+                    ("a" * 64, "https://example.test/source.xlsx", "source.xlsx", 1, 1),
+                )
+                source_file_id = cursor.fetchone()[0]
+                cursor.execute(
+                    """
+                    insert into ops.ingestion_batch (
+                        batch_id, source_file_id, status, completed_at, committed_row_count
+                    ) values (%s, %s, 'SUCCEEDED', now(), 1)
+                    """,
+                    (uuid4(), source_file_id),
+                )
+                with self.assertRaises(psycopg_errors.UniqueViolation):
+                    cursor.execute(
+                        """
+                        insert into ops.ingestion_batch (
+                            batch_id, source_file_id, status, completed_at, committed_row_count
+                        ) values (%s, %s, 'SUCCEEDED', now(), 1)
+                        """,
+                        (uuid4(), source_file_id),
+                    )
+        finally:
+            connection.rollback()
+            connection.close()
 
     def test_dense_cohort_retention_materializes_zero_retention_months(self) -> None:
         """A cohort with no later event must still emit an explicit zero row."""
