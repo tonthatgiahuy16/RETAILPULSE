@@ -36,7 +36,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--source-uri")
     parser.add_argument("--source-retrieved-at", type=parse_timezone_aware_timestamp)
     parser.add_argument("--dsn-env", default="DATABASE_URL")
-    parser.add_argument("--with-dbt", action="store_true")
+    dbt_group = parser.add_mutually_exclusive_group()
+    dbt_group.add_argument("--with-dbt", action="store_true")
+    dbt_group.add_argument(
+        "--without-dbt",
+        action="store_true",
+        help="run without dbt (diagnostic/raw ingestion only; not publishable for BI)",
+    )
     parser.add_argument("--train-model", action="store_true")
     parser.add_argument("--source-file-id", type=int)
     parser.add_argument("--model-output", type=Path)
@@ -81,7 +87,7 @@ def build_config(args: argparse.Namespace) -> PipelineConfig:
         workbook=args.workbook,
         source_uri=args.source_uri,
         source_retrieved_at=args.source_retrieved_at,
-        with_dbt=args.with_dbt,
+        with_dbt=not args.without_dbt,
         train_model=args.train_model,
         source_file_id=args.source_file_id,
         model_output=model_output,
@@ -155,7 +161,7 @@ def notify_failure(record: RunRecord) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    graph = build_dag()
+    graph = build_dag(with_dbt=not args.without_dbt)
     if args.dry_run:
         print(" -> ".join(graph.order()))
         return 0

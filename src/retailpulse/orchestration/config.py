@@ -18,7 +18,7 @@ class PipelineConfig:
     workbook: Path | None = None
     source_uri: str | None = None
     source_retrieved_at: datetime | None = None
-    with_dbt: bool = False
+    with_dbt: bool = True
     train_model: bool = False
     source_file_id: int | None = None
     model_output: Path = DEFAULT_MODEL_OUTPUT
