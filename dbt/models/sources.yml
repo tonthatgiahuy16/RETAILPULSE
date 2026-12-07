@@ -8,6 +8,15 @@ sources:
       - name: online_retail_line
         description: Raw Online Retail II cells and source-row lineage.
 
+  - name: ops
+    schema: ops
+    description: Immutable source-file manifests and ingestion publication audit.
+    tables:
+      - name: source_file
+        description: One immutable payload per SHA-256 with its expected source-row count.
+      - name: ingestion_batch
+        description: One ingestion attempt; only reconciled SUCCEEDED batches may publish raw rows.
+
   - name: postgres_staging_contract
     schema: stg
     description: PostgreSQL staging contract created and reconciled by migrations 002 and 004.

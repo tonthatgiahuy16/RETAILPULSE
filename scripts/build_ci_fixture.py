@@ -59,6 +59,9 @@ def main() -> None:
         ("60003", "ITEM3", "Priced adjustment", -1, datetime(2020, 11, 12), 7, "10003", "United Kingdom"),
         ("60004", "ITEM4", "Missing customer sale", 2, datetime(2020, 11, 13), 3, None, "United Kingdom"),
         ("60005", "ITEM0", "Late-window purchase", 1, datetime(2020, 11, 15), 5, "10000", "United Kingdom"),
+        ("60006", "ITEM_BAD_DATE", "Invalid timestamp", 1, "2020-99-99T10:00:00", 5, "10000", "United Kingdom"),
+        ("60007", "ITEM_SPACE_DATE", "Space timestamp", 1, "2020-11-16 10:00:00", 5, "10000", "United Kingdom"),
+        ("60008", "ITEM_FRACTION_DATE", "Fractional timestamp", 1, "2020-11-17T10:00:00.123456", 5, "10000", "United Kingdom"),
     ]
     for index, row in enumerate(extras):
         (first if index % 2 == 0 else second).append(row)

@@ -18,7 +18,7 @@ or write model propensity scores to PostgreSQL.
 | Power BI relation | Grain | Published source | Intended use |
 |---|---|---|---|
 | `bi.source_snapshot` | One successfully ingested source file | `ops.source_file` + successful batch | Snapshot filter/label. |
-| `bi.sales_daily` | Source snapshot × event date | `mart.revenue_daily` | Revenue and Customer-ID coverage KPIs. |
+| `bi.sales_daily` | Source snapshot × event date | `analytics_bi.sales_daily` (dbt-published via `ops.dbt_snapshot_publication`) | Revenue and Customer-ID coverage KPIs. |
 | `bi.sales_line` | One `SALE` staging source row | `dw.fct_sales_line` + dimensions | Product, country, and time analysis. |
 | `bi.customer_lifecycle_snapshot` | Source snapshot × RFM as-of date × customer | `decision.customer_priority_snapshot` | RFM and descriptive priority segmentation. |
 | `bi.customer_cohort_retention` | Source snapshot × cohort month × activity month | `mart.customer_cohort_retention` | Cohort heatmap/retention curve. |
@@ -31,8 +31,9 @@ Power BI views to their published source contracts with symmetric column-level
 comparisons (both `EXCEPT` directions):
 - `bi.source_snapshot` matches successfully ingested `ops.source_file` records
   across all seven columns;
-- `bi.sales_daily` reconciles with `mart.revenue_daily` and re-derives
-  `missing_customer_id_share`;
+- `bi.sales_daily` reconciles with `analytics_marts.revenue_daily` (for
+  snapshots with `ops.dbt_snapshot_publication.status = 'PUBLISHED'`) and
+  re-derives `missing_customer_id_share`;
 - `bi.sales_line` matches `dw.fct_sales_line` per `(source_file_id, sheet_name)`
   on row count, quantity sum, sales-amount sum, and missing-customer rows, and
   has no duplicate source rows;

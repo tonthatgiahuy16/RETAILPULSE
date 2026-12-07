@@ -1,8 +1,9 @@
-"""Guard the declared dbt role: adapter views only, never a second definition.
+"""Guard the staged dbt ownership boundary.
 
-Migrations 002-004 own transaction classification and revenue arithmetic. The
-dbt models must stay thin ``select * from {{ source(...) }}`` adapters so the
-repository cannot drift into two competing transformation layers.
+The staging and revenue mart models own typed transaction classification and
+event-date revenue aggregation from immutable raw rows. Migration 002/003
+relations remain temporary reference contracts for singular reconciliation tests
+until cutover.
 """
 
 from __future__ import annotations
@@ -15,7 +16,8 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DBT_ROOT = PROJECT_ROOT / "dbt"
 MODELS_ROOT = DBT_ROOT / "models"
-MODEL_CONFIG = re.compile(r"^\{\{\s*config\(alias='([^']+)'\)\s*\}\}\s*$", flags=re.MULTILINE)
+MODEL_CONFIG_BLOCK = re.compile(r"\{\{\s*config\(.*?\)\s*\}\}", flags=re.DOTALL)
+MODEL_ALIAS = re.compile(r"alias='([^']+)'")
 ADAPTER_SELECT = re.compile(
     r"^select \* from \{\{\s*source\('([^']+)',\s*'([^']+)'\)\s*\}\}$",
     flags=re.DOTALL,
@@ -34,7 +36,7 @@ def adapter_body(path: Path) -> str:
 
 
 def normalize_model_sql(text: str) -> str:
-    text = MODEL_CONFIG.sub("", text)
+    text = MODEL_CONFIG_BLOCK.sub("", text)
     text = COMMENT.sub("", text)
     return " ".join(text.split())
 
@@ -44,7 +46,7 @@ def is_adapter_sql(text: str) -> bool:
 
 
 def model_alias(path: Path) -> str | None:
-    match = MODEL_CONFIG.search(path.read_text(encoding="utf-8"))
+    match = MODEL_ALIAS.search(path.read_text(encoding="utf-8"))
     return match.group(1) if match else None
 
 
@@ -52,37 +54,60 @@ class DbtAdapterRoleTests(unittest.TestCase):
     def test_models_exist(self) -> None:
         self.assertTrue(model_files(), "dbt/models must contain the adapter models")
 
-    def test_every_model_is_a_single_source_adapter(self) -> None:
-        for path in model_files():
-            with self.subTest(model=path.name):
-                self.assertTrue(
-                    is_adapter_sql(path.read_text(encoding="utf-8")),
-                    f"{path.name} must stay 'select * from source(...)'; "
-                    "add transformation logic to a migration instead",
-                )
-
-    def test_guard_rejects_reimplemented_logic(self) -> None:
-        """The guard must catch a model that redefines the published contract."""
-
-        example = """
-        {{ config(alias='revenue_daily') }}
-
-        -- copied business logic
-        select
-            source_file_id,
-            invoice_at::date as event_date,
-            sum(quantity * unit_price) as net_transaction_amount
-        from {{ source('postgres_staging_contract', 'online_retail_transaction') }}
-        group by 1, 2
-        """
-        self.assertFalse(is_adapter_sql(example))
-        self.assertTrue(
-            is_adapter_sql(
-                "{{ config(alias='revenue_daily') }}\n"
-                "select *\n"
-                "from {{ source('postgres_mart_contract', 'revenue_daily') }}\n"
-            )
+    def test_staging_is_append_only_incremental_and_owns_raw_classification(self) -> None:
+        sql = (MODELS_ROOT / "staging" / "stg_online_retail_transaction.sql").read_text(
+            encoding="utf-8"
         )
+        lower_sql = sql.lower()
+        self.assertIn("materialized='incremental'", lower_sql)
+        self.assertIn("incremental_strategy='append'", lower_sql)
+        self.assertNotIn("unique_key", lower_sql)
+        self.assertIn("source('raw', 'online_retail_line')", lower_sql)
+        self.assertIn("source('ops', 'source_file')", lower_sql)
+        self.assertIn("source('ops', 'ingestion_batch')", lower_sql)
+        self.assertIn("successful_ingestion_batch_id", lower_sql)
+        self.assertIn(
+            "successful_ingestion_batch_id = raw_line.first_ingestion_batch_id", lower_sql
+        )
+
+    def test_staging_does_not_depend_on_migration_002_functions(self) -> None:
+        sql = (MODELS_ROOT / "staging" / "stg_online_retail_transaction.sql").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("stg.", sql.lower())
+
+    def test_staging_timestamp_parser_accepts_canonical_space_and_fractional_forms(self) -> None:
+        sql = (MODELS_ROOT / "staging" / "stg_online_retail_transaction.sql").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("[ T]", sql)
+        self.assertIn("(?:\\.[0-9]{1,6})?", sql)
+        self.assertIn("invoice_date_text::timestamp without time zone", sql)
+
+    def test_staging_declares_only_the_required_indexes(self) -> None:
+        sql = (MODELS_ROOT / "staging" / "stg_online_retail_transaction.sql").read_text(
+            encoding="utf-8"
+        )
+        compact = " ".join(sql.split())
+        self.assertIn("'columns': ['source_file_id', 'sheet_name', 'source_row_number']", compact)
+        self.assertIn("'unique': true", compact)
+        self.assertIn("'columns': ['source_file_id', 'transaction_class']", compact)
+        self.assertNotIn("'columns': ['source_file_id']", compact)
+
+    def test_revenue_mart_is_incremental_and_reads_dbt_staging(self) -> None:
+        mart = MODELS_ROOT / "marts" / "mart_revenue_daily.sql"
+        sql = mart.read_text(encoding="utf-8")
+        lower_sql = sql.lower()
+        compact = " ".join(sql.split())
+        self.assertFalse(is_adapter_sql(sql))
+        self.assertIn("materialized='incremental'", lower_sql)
+        self.assertIn("incremental_strategy='delete+insert'", lower_sql)
+        self.assertIn("unique_key=['source_file_id', 'event_date']", lower_sql)
+        self.assertIn("ref('stg_online_retail_transaction')", lower_sql)
+        self.assertNotIn("int_eligible_sale_line", lower_sql)
+        self.assertIn("'columns': ['source_file_id', 'event_date']", compact)
+        self.assertIn("'unique': true", compact)
+        self.assertIn("transaction_class in ('sale', 'cancellation')", lower_sql)
 
     def test_every_model_declares_a_distinct_contract_alias(self) -> None:
         aliases = {}
@@ -94,24 +119,44 @@ class DbtAdapterRoleTests(unittest.TestCase):
                 aliases[alias] = path
         self.assertEqual(len(aliases), len(model_files()))
 
-    def test_each_source_contract_has_one_adapter(self) -> None:
-        sources = []
-        for path in model_files():
-            match = ADAPTER_SELECT.fullmatch(adapter_body(path))
-            self.assertIsNotNone(match)
-            sources.append((match.group(1), match.group(2)))
-        self.assertEqual(len(sources), len(set(sources)), "each source table needs exactly one adapter")
-
-    def test_models_stay_views(self) -> None:
+    def test_project_declares_staging_marts_and_bi_schemas(self) -> None:
         project = (DBT_ROOT / "dbt_project.yml").read_text(encoding="utf-8")
-        for layer in ("staging", "marts"):
-            with self.subTest(layer=layer):
-                self.assertRegex(
-                    project,
-                    rf"{layer}:\s*\n\s*\+materialized: view",
-                    f"{layer} adapters must remain views, not a second stored copy",
-                )
-        self.assertNotRegex(project, r"\+materialized: (table|incremental|snapshot)")
+        self.assertRegex(project, r"staging:\s*\n\s*\+materialized: view\s*\n\s*\+schema: staging")
+        self.assertRegex(
+            project,
+            r"intermediate:\s*\n\s*\+materialized: view\s*\n\s*\+schema: intermediate",
+        )
+        self.assertRegex(project, r"marts:\s*\n\s*\+materialized: view\s*\n\s*\+schema: marts")
+        self.assertRegex(project, r"bi:\s*\n\s*\+materialized: view\s*\n\s*\+schema: bi")
+
+    def test_intermediate_eligible_sale_line_is_a_sale_only_view(self) -> None:
+        int_model = MODELS_ROOT / "intermediate" / "int_eligible_sale_line.sql"
+        sql = int_model.read_text(encoding="utf-8")
+        body = normalize_model_sql(sql).lower()
+        self.assertIn("materialized='view'", sql.lower())
+        self.assertEqual(model_alias(int_model), "eligible_sale_line")
+        self.assertIn("ref('stg_online_retail_transaction')", body)
+        self.assertIn("transaction_class = 'sale'", body)
+
+    def test_bi_sales_daily_is_a_thin_view_projection_over_mart(self) -> None:
+        bi_model = MODELS_ROOT / "bi" / "bi_sales_daily.sql"
+        sql = bi_model.read_text(encoding="utf-8")
+        body = normalize_model_sql(sql).lower()
+        self.assertIn("materialized='view'", sql.lower())
+        self.assertEqual(model_alias(bi_model), "sales_daily")
+        self.assertIn("ref('mart_revenue_daily')", body)
+        self.assertNotIn("group by", body)
+        self.assertNotIn("sum(", body)
+        self.assertNotIn("count(", body)
+        self.assertIn("missing_customer_id_share", body)
+        self.assertIn("revenue_interpretation", body)
+        self.assertIn("cancellation_interpretation", body)
+
+    def test_ops_sources_are_declared_for_the_publish_contract(self) -> None:
+        sources = (DBT_ROOT / "models" / "sources.yml").read_text(encoding="utf-8")
+        self.assertRegex(sources, r"(?m)^  - name: ops$")
+        self.assertIn("- name: source_file", sources)
+        self.assertIn("- name: ingestion_batch", sources)
 
     def test_singular_tests_only_reference_known_models(self) -> None:
         models = {path.stem for path in model_files()}

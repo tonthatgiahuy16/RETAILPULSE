@@ -20,7 +20,14 @@ begin
     with bi_daily as materialized (
         select * from bi.sales_daily
     ), mart_daily as materialized (
-        select * from mart.revenue_daily
+        select revenue.*
+        from analytics_marts.revenue_daily as revenue
+        where exists (
+            select 1
+            from ops.dbt_snapshot_publication as pub
+            where pub.source_file_id = revenue.source_file_id
+              and pub.status = 'PUBLISHED'
+        )
     ), mismatched_daily as (
         select bi.source_file_id
         from bi_daily as bi
@@ -77,11 +84,11 @@ begin
     end if;
 
     if mart_duplicate_keys <> 0 then
-        raise exception 'mart.revenue_daily has % duplicated daily keys', mart_duplicate_keys;
+        raise exception 'analytics_marts.revenue_daily has % duplicated daily keys', mart_duplicate_keys;
     end if;
 
     if failures <> 0 then
-        raise exception 'bi.sales_daily differs from mart.revenue_daily in % column-comparison rows', failures;
+        raise exception 'bi.sales_daily differs from analytics_marts.revenue_daily in % column-comparison rows', failures;
     end if;
 
     if derived_failures <> 0 then
