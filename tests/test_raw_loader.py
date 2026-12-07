@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from copy import deepcopy
 from datetime import UTC, datetime
 import tempfile
@@ -144,18 +146,28 @@ class FakeCursor:
         else:
             raise AssertionError(f"Unhandled SQL: {query}")
 
-    def executemany(self, query: str, parameters: list[tuple[Any, ...]]) -> None:
-        if self.connection.fail_raw_insert:
-            raise RuntimeError("simulated raw insert failure")
-        if "insert into raw.online_retail_line" not in " ".join(query.lower().split()):
-            raise AssertionError(f"Unhandled SQL: {query}")
-        self.connection._pending_raw_rows.extend(parameters)
+    @contextmanager
+    def copy(self, statement: str) -> Iterator["FakeCopyWriter"]:
+        normalised = " ".join(statement.lower().split())
+        if "copy raw.online_retail_line" not in normalised:
+            raise AssertionError(f"Unhandled COPY: {statement}")
+        yield FakeCopyWriter(self.connection)
 
     def fetchone(self) -> tuple[Any, ...] | None:
         return self._fetchone
 
     def close(self) -> None:
         pass
+
+
+class FakeCopyWriter:
+    def __init__(self, connection: FakeConnection) -> None:
+        self.connection = connection
+
+    def write_row(self, row: Sequence[Any]) -> None:
+        if self.connection.fail_raw_insert:
+            raise RuntimeError("simulated raw insert failure")
+        self.connection._pending_raw_rows.append(tuple(row))
 
 
 def project_temp_directory() -> tempfile.TemporaryDirectory[str]:
