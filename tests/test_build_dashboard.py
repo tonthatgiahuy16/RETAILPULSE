@@ -47,10 +47,38 @@ class BuildDashboardTests(unittest.TestCase):
         self.assertIn('class="callout multi-holdout-callout"', content)
         self.assertIn("object-fit: contain", content)
         self.assertIn("1.07M rows", content)
+        self.assertIn("29 migrations", content)
+        self.assertIn("Engineering Benchmarks", content)
+        self.assertIn("assets/airflow/airflow_graph_cosmos.png", content)
         self.assertIn("Power BI preview", content)
         self.assertIn("CC BY 4.0", content)
         self.assertIn('rel="icon"', content)
         self.assertTrue((self.temp_path / "assets" / "powerbi" / "01_overview.jpg").exists())
+        self.assertTrue((self.temp_path / "assets" / "airflow" / "airflow_graph_cosmos.png").exists())
+        self.assertTrue((self.temp_path / "assets" / "airflow" / "airflow_grid_3month_backfill.png").exists())
+        self.assertNotIn("{{", content)
+
+    def test_rejects_small_fixture_when_targeting_default_dist_output(self) -> None:
+        from unittest.mock import patch
+        import scripts.build_dashboard as bd
+
+        fake_dist = self.temp_path / "dist" / "index.html"
+        with patch.object(bd, "DEFAULT_OUTPUT_PATH", fake_dist):
+            with self.assertRaisesRegex(ValueError, "small/fixture run"):
+                bd.build_dashboard(
+                    eval_path=EVAL_FIXTURE_PATH,
+                    run_path=RUN_FIXTURE_PATH,
+                    output_path=fake_dist,
+                )
+
+    def test_checked_in_dist_reflects_full_dataset_not_fixture(self) -> None:
+        from scripts.build_dashboard import DEFAULT_OUTPUT_PATH
+
+        if not DEFAULT_OUTPUT_PATH.exists():
+            self.skipTest("dashboard/dist/index.html not present")
+        content = DEFAULT_OUTPUT_PATH.read_text(encoding="utf-8")
+        self.assertIn("1,067,371 / 1,067,371 (exact match)", content)
+        self.assertNotIn("168 / 168", content)
         self.assertNotIn("{{", content)
 
     def test_timezone_offset_formatting_handles_various_offsets(self) -> None:
