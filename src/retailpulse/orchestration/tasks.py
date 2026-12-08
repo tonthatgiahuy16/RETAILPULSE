@@ -84,24 +84,23 @@ def ingest(context: TaskContext) -> Mapping[str, Any]:
     if config.source_uri is None or config.source_retrieved_at is None:
         raise RuntimeError("workbook ingestion requires source_uri and retrieved_at")
 
-    connection = connect_from_dsn(context.dsn())
-    try:
-        result = ingest_workbook(
-            _path(config, config.workbook),
-            source_uri=config.source_uri,
-            source_retrieved_at=config.source_retrieved_at,
-            connection_factory=lambda: connection,
-        )
-        materialized_timings: list[dict[str, Any]] = []
-        materialized = (
-            refresh_ingestion_materializations(
+    result = ingest_workbook(
+        _path(config, config.workbook),
+        source_uri=config.source_uri,
+        source_retrieved_at=config.source_retrieved_at,
+        connection_factory=lambda: connect_from_dsn(context.dsn()),
+    )
+    materialized_timings: list[dict[str, Any]] = []
+    if config.refresh_materializations:
+        connection = connect_from_dsn(context.dsn())
+        try:
+            materialized = refresh_ingestion_materializations(
                 connection, timings=materialized_timings
             )
-            if config.refresh_materializations
-            else ()
-        )
-    finally:
-        connection.close()
+        finally:
+            connection.close()
+    else:
+        materialized = ()
     return {
         "batch_id": str(result.batch_id),
         "status": result.status,
