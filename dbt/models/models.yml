@@ -81,6 +81,35 @@ models:
         tests: [not_null]
       - name: missing_customer_id_row_count
         tests: [not_null]
+      - name: fx_rate_gbp_usd
+        description: Latest GBP->USD rate with rate_date <= event_date (nullable if FX not loaded).
+      - name: fx_rate_date
+        description: Effective date of the matched FX rate (<= event_date).
+      - name: gross_sales_amount_usd
+      - name: cancellation_signed_amount_usd
+      - name: net_transaction_amount_usd
+
+  - name: stg_fx_rate_daily
+    description: >-
+      Typed daily FX rates landed from Frankfurter via MinIO. Used for as-of
+      GBP->USD conversion on event_date (rate_date <= event_date).
+    tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [base_currency, quote_currency, rate_date]
+    columns:
+      - name: base_currency
+        tests: [not_null]
+      - name: quote_currency
+        tests: [not_null]
+      - name: rate_date
+        tests: [not_null]
+      - name: rate
+        tests: [not_null]
+      - name: source_uri
+        tests: [not_null]
+      - name: raw_sha256
+        tests: [not_null]
 
   - name: bi_sales_daily
     description: >-

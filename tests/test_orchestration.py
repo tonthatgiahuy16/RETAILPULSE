@@ -550,6 +550,63 @@ class PipelineCompositionTests(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertIn("validate_inputs -> migrate", output.getvalue())
 
+    def test_ingest_task_uses_fresh_connection_for_materialization_refresh(self) -> None:
+        from datetime import timezone
+        from types import SimpleNamespace
+        from uuid import uuid4
+
+        def make_conn() -> MagicMock:
+            conn = MagicMock()
+            conn.closed = False
+            conn.close.side_effect = lambda: setattr(conn, "closed", True)
+            return conn
+
+        ingest_conn = make_conn()
+        refresh_conn = make_conn()
+
+        def fake_ingest_workbook(workbook_path, *, source_uri, source_retrieved_at, connection_factory):
+            conn = connection_factory()
+            try:
+                return SimpleNamespace(
+                    batch_id=uuid4(),
+                    status="LOADED",
+                    source_file_id=1,
+                    source_row_count=12,
+                    committed_raw_row_count=12,
+                )
+            finally:
+                conn.close()
+
+        def fake_refresh(conn, *, timings=None):
+            self.assertFalse(conn.closed)
+            self.assertIs(conn, refresh_conn)
+            return ("int.eligible_sale_line",)
+
+        context = TaskContext(
+            config=self.config(
+                workbook=Path("tests/fixtures/mini_retail.xlsx"),
+                source_uri="https://example.test/retail.xlsx",
+                source_retrieved_at=datetime(2026, 12, 8, tzinfo=timezone.utc),
+                refresh_materializations=True,
+            ),
+            environ={"DATABASE_URL": "postgresql://example"},
+        )
+        with patch(
+            "retailpulse.pipeline_runner.connect_from_dsn",
+            side_effect=[ingest_conn, refresh_conn],
+        ), patch(
+            "retailpulse.ingestion.raw_loader.ingest_workbook",
+            side_effect=fake_ingest_workbook,
+        ), patch(
+            "retailpulse.pipeline_runner.refresh_ingestion_materializations",
+            side_effect=fake_refresh,
+        ):
+            detail = tasks.ingest(context)
+
+        self.assertTrue(ingest_conn.closed)
+        self.assertTrue(refresh_conn.closed)
+        self.assertEqual(detail["materialized_views"], ["int.eligible_sale_line"])
+
 
 if __name__ == "__main__":
     unittest.main()

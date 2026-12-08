@@ -1,7 +1,7 @@
 # RetailPulse project charter
 
 **Version:** 0.2
-**Status:** Complete — core portfolio scope (Airflow and production scoring deferred)
+**Status:** Complete — core portfolio scope + local Docker Airflow/MinIO/Cosmos backfill orchestration (production scoring and hosted scheduler out of scope)
 **Project type:** Solo data-engineering, analytics, and decision-support portfolio project
 
 ## Purpose
@@ -37,10 +37,11 @@ Out of scope:
 - Collecting additional personal data or claiming campaign uplift, ROI, or
   causal impact without experimental data.
 
-Airflow is deferred until every underlying command and gate is independently
-repeatable. A trained production prediction service is future work. The local
-Power BI Project is present; a hosted Power BI Service artifact is not part of
-this verified scope.
+Airflow + MinIO + Cosmos is implemented as an optional local Docker orchestration
+stack for historical monthly backfill (`docker-compose.airflow.yml`). A
+hosted/production scheduler and a trained production prediction service remain out
+of scope. The local Power BI Project is present; a hosted Power BI Service
+artifact is not part of this verified scope.
 
 ## Source and evidence boundaries
 
@@ -71,7 +72,7 @@ run in another environment.
 | Dashboard and BI consumption | PostgreSQL `bi` semantic layer and local Power BI Project (PBIP) report | Semantic layer implemented; report manually opened and its four pages confirmed to show data in Power BI Desktop on 2026-11-11 (static PBIP validation passed on 2026-11-12: 8 BI tables, 4 report pages); Service publication, gateway, and scheduled refresh are not verified |
 | Dimensional warehouse | Snapshot-scoped customer, product, and date dimensions plus a lineage-preserving sales-line fact | Local DAG run on 2026-11-10 refreshed warehouse materialized views and ran SQL gates against the existing source snapshot; this is not evidence of new-snapshot ingestion or an SLA |
 | Decision and ML | Rule-based RFM priority contract, fixed-capacity comparison, and temporal Logistic Regression evaluation | [Local decision report](../decision/RETENTION_PRIORITY_DECISION.md) generated 2026-11-12 for source snapshot 1 (SHA-256 `bcbe73b35f5b7babf197fb0cb983a11f5d9ff929078d4aa53d171b1f2df2e980`); business frequency is the simpler candidate, but paired bootstrap CIs contain zero at all tested capacities and multi-holdout stability across 3 blocks shows no consistent winning direction; a separate CI job now verifies synthetic-fixture training, persistence, BI readback, and dashboard compilation, while propensity-score publication and production scoring remain planned |
-| Orchestration | In-repo DAG runner with dependency order, retries, downstream skipping, JSON run records, and an optional failure webhook; Airflow DAG and backfill operations | Runner implemented and tested; Airflow planned |
+| Orchestration | In-repo DAG runner with dependency order, retries, downstream skipping, JSON run records, and an optional failure webhook; local Docker Airflow + MinIO + Cosmos backfill stack | Runner implemented and tested; local Docker Airflow + MinIO + Cosmos backfill implemented (hosted/production scheduler out of scope) |
 
 The detailed and authoritative implementation contracts live in
 [`docs/architecture/`](../architecture/). This Charter deliberately does not
@@ -156,8 +157,9 @@ declared release scope:
    future work before considering score publication.
 2. Add product/country marts only when a defined consumer needs contracts
    beyond the existing `bi.sales_line` relation.
-3. Keep Airflow deferred until the manual pipeline and its validation commands
-   are independently repeatable; production scoring remains a separate scope.
+3. Local Docker Airflow + MinIO + Cosmos monthly backfill is implemented for
+   historical replay (`docker-compose.airflow.yml`); hosted/production scheduling
+   and production scoring remain out of scope.
 
 ## Related documents
 

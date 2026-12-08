@@ -1,0 +1,20 @@
+FROM apache/airflow:2.10.5-python3.12
+
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git libpq-dev gcc \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+USER airflow
+RUN pip install --no-cache-dir \
+    --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-2.10.5/constraints-3.12.txt" \
+    "apache-airflow==2.10.5" \
+    "boto3>=1.35,<2" \
+    "openpyxl>=3.1,<4" \
+    "psycopg[binary]>=3.2,<4" \
+    "requests>=2.32,<3" \
+    "astronomer-cosmos>=1.7,<1.11"
+
+RUN python -m venv /opt/airflow/dbt_venv \
+    && /opt/airflow/dbt_venv/bin/pip install --no-cache-dir "dbt-postgres>=1.8,<2"

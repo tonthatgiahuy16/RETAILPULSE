@@ -49,7 +49,7 @@ def main() -> None:
             args.workbook,
             source_uri=args.source_uri,
             source_retrieved_at=args.source_retrieved_at,
-            connection_factory=lambda: connection,
+            connection_factory=lambda: connect_psycopg(dsn),
         )
         if args.apply_migration:
             refresh_ingestion_materializations(connection)

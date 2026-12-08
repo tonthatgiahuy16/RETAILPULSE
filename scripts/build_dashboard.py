@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 import html
 import json
 from pathlib import Path
+import re
 import shutil
 import sys
 from typing import Any
@@ -165,6 +166,7 @@ def build_dashboard(
     run_path: Path = DEFAULT_RUN_PATH,
     template_path: Path = DEFAULT_TEMPLATE_PATH,
     output_path: Path = DEFAULT_OUTPUT_PATH,
+    allow_fixture: bool = False,
 ) -> dict[str, Any]:
     """Compile index.html template with audited figures from last_run and model eval."""
     if not eval_path.exists():
@@ -206,6 +208,16 @@ def build_dashboard(
     ingest_status = ingest_detail.get("status", "LOADED")
     run_source_file_id = ingest_detail.get("source_file_id")
 
+    if (
+        not allow_fixture
+        and output_path.resolve() == DEFAULT_OUTPUT_PATH.resolve()
+        and source_row_count < 1_000_000
+    ):
+        raise ValueError(
+            f"Refusing to overwrite {DEFAULT_OUTPUT_PATH} with a small/fixture run "
+            f"({source_row_count} rows). Run run_dag.py on the full workbook or pass --allow-fixture."
+        )
+
     # Check SQL gates & dbt. A dashboard must never label missing or failed
     # quality gates as passed.
     sql_task = next((t for t in run_data.get("tasks", []) if t.get("name") == "sql_gates"), None)
@@ -217,6 +229,24 @@ def build_dashboard(
 
     dbt_task = next((t for t in run_data.get("tasks", []) if t.get("name") == "dbt_build"), None)
     dbt_status = "All models & tests passed" if dbt_task and dbt_task.get("status") == "succeeded" else "Pending/Unavailable"
+    dbt_chip_label = "dbt passed" if dbt_task and dbt_task.get("status") == "succeeded" else "dbt unavailable"
+    if dbt_task and dbt_task.get("status") == "succeeded":
+        tail_lines = dbt_task.get("detail", {}).get("tail") or []
+        tail_text = "\n".join(str(line) for line in tail_lines)
+        m = re.search(r"PASS=(\d+)\b.*?\bTOTAL=(\d+)", tail_text)
+        if m:
+            dbt_chip_label = f"dbt {m.group(1)} / {m.group(2)} pass"
+
+    migrate_task = next((t for t in run_data.get("tasks", []) if t.get("name") == "migrate"), None)
+    if migrate_task and migrate_task.get("status") == "succeeded":
+        migrate_detail = migrate_task.get("detail", {})
+        applied_migrations = set(migrate_detail.get("applied") or []) | set(
+            migrate_detail.get("already_applied") or []
+        )
+        migration_count = len(applied_migrations)
+    else:
+        migrations_dir = PROJECT_ROOT / "migrations"
+        migration_count = len(list(migrations_dir.glob("*.sql"))) if migrations_dir.is_dir() else 0
 
     # Ingestion duration
     elapsed_total = 0.0
@@ -282,6 +312,9 @@ def build_dashboard(
         "{{PIPELINE_STATUS}}": f"{run_status} ({ingest_status})",
         "{{PIPELINE_ROWS}}": f"{source_row_count:,} / {committed_raw_row_count:,}",
         "{{PIPELINE_SQL_GATES}}": f"{sql_gate_count} / {sql_gate_count} passed",
+        "{{SQL_GATE_COUNT}}": str(sql_gate_count),
+        "{{MIGRATION_COUNT}}": str(migration_count),
+        "{{DBT_CHIP_LABEL}}": dbt_chip_label,
         "{{PIPELINE_DBT_STATUS}}": dbt_status,
         "{{PIPELINE_DURATION}}": duration_str,
         "{{EVAL_DATE}}": eval_date_str,
@@ -327,13 +360,14 @@ def build_dashboard(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(rendered, encoding="utf-8")
 
-    source_assets = PROJECT_ROOT / "docs" / "assets" / "powerbi"
-    if source_assets.is_dir():
-        dest_assets = output_path.parent / "assets" / "powerbi"
-        dest_assets.mkdir(parents=True, exist_ok=True)
-        for asset in source_assets.iterdir():
-            if asset.is_file():
-                shutil.copy2(asset, dest_assets / asset.name)
+    for asset_group in ("powerbi", "airflow"):
+        source_assets = PROJECT_ROOT / "docs" / "assets" / asset_group
+        if source_assets.is_dir():
+            dest_assets = output_path.parent / "assets" / asset_group
+            dest_assets.mkdir(parents=True, exist_ok=True)
+            for asset in source_assets.iterdir():
+                if asset.is_file():
+                    shutil.copy2(asset, dest_assets / asset.name)
 
     return {
         "status": "success",
@@ -354,10 +388,21 @@ def main() -> None:
     parser.add_argument("--run-json", type=Path, default=DEFAULT_RUN_PATH, help="Path to last_run.json")
     parser.add_argument("--template", type=Path, default=DEFAULT_TEMPLATE_PATH, help="Path to index.html.template")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT_PATH, help="Path to output index.html")
+    parser.add_argument(
+        "--allow-fixture",
+        action="store_true",
+        help="Allow overwriting dashboard/dist/index.html from a small/fixture run (<1M rows).",
+    )
     args = parser.parse_args()
 
     try:
-        summary = build_dashboard(args.eval_json, args.run_json, args.template, args.output)
+        summary = build_dashboard(
+            args.eval_json,
+            args.run_json,
+            args.template,
+            args.output,
+            allow_fixture=args.allow_fixture,
+        )
         print(f"SUCCESS: Dashboard built at {summary['output_path']}")
         print(f"  Pipeline Run: {summary['run_id']} ({summary['run_date']})")
         print(f"  Model Evaluation: Snapshot {summary['snapshot_id']} ({summary['eval_date']})")
