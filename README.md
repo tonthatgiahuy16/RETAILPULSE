@@ -8,9 +8,9 @@ engineering, analytics, and decision support using the UCI Online Retail II
 dataset. It demonstrates a batch pipeline from an immutable source snapshot to
 PostgreSQL analytical contracts, dbt checks, and a Power BI report project.
 
-- **Scope:** 1,067,371 retail rows, 26 PostgreSQL migrations, 13 SQL reconciliation
-  gates, an in-repo DAG runner, four dbt models with contract tests, and a 4-page
-  Power BI PBIP report.
+- **Scope:** 1,067,371 retail rows, 29 PostgreSQL migrations, 13 SQL reconciliation
+  gates, an in-repo DAG runner (plus optional local Airflow/MinIO/Cosmos backfill
+  stack), five dbt models with contract tests, and a 4-page Power BI PBIP report.
 - **Key finding:** Across three temporal holdout blocks, `Frequency Business`
   matches `Logistic Regression` (all 95% bootstrap CIs cross zero; 91.0% vs 90.5%
   Precision@20% on the final holdout), favoring the simpler rule without model-serving overhead.
@@ -26,7 +26,7 @@ RetailPulse/
 ├── .env.example           # environment-variable names only; no local secrets
 ├── .github/workflows/    # CI: pipeline verification and model-evaluation job
 ├── docker-compose.integration.yml  # disposable loopback PostgreSQL for integration tests
-├── migrations/           # 26 PostgreSQL migrations; source of truth for schema and contracts
+├── migrations/           # 29 PostgreSQL migrations; source of truth for schema and contracts
 ├── src/retailpulse/      # Python package: ingestion, modeling, orchestration
 ├── scripts/              # CLI entry points: pipeline, DAG, model, dashboard, validation
 ├── dbt/                  # dbt staging/mart transformations and contract tests
@@ -310,7 +310,13 @@ before extending the analytical outputs.
 
 Implemented pipeline and analytics contracts are documented alongside their
 code and tests. Historical local runtime evidence is explicitly date-scoped.
-Production scoring service, hosted Power BI refresh, and an external scheduler
-such as Airflow remain out of scope; the in-repo DAG runner is implemented and
-tested. The [Project Charter](docs/project/PROJECT_CHARTER.md)
-is the source for the current scope and roadmap.
+Production scoring service, hosted Power BI refresh, and a production scheduler
+remain out of scope. Alongside the in-repo DAG runner (`scripts/run_dag.py`),
+an optional **local Docker orchestration stack** (`docker-compose.airflow.yml`
+with Airflow + MinIO + Astronomer Cosmos + `retailpulse-postgres`) is
+implemented for **historical monthly backfill** (`catchup=False`, explicit
+backfill by `logical_date`); see
+[`docs/architecture/AIRFLOW_MINIO_OPERATIONS.md`](docs/architecture/AIRFLOW_MINIO_OPERATIONS.md)
+and [`docs/data/MONTHLY_BATCH_AND_FX_CONTRACT.md`](docs/data/MONTHLY_BATCH_AND_FX_CONTRACT.md).
+The [Project Charter](docs/project/PROJECT_CHARTER.md) is the source for the
+current scope and roadmap.

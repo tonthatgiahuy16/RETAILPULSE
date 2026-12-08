@@ -1,0 +1,167 @@
+name: retailpulse-airflow
+
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: Dockerfile.airflow
+  image: retailpulse-airflow:local
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@airflow-postgres:5432/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-46BKJoQYlPPOexq0OhDZnIlNepKFf87WFwLbfzqDDho=}
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_WEBSERVER_SECRET_KEY:-retailpulse-local-dev-secret}
+    PYTHONPATH: /opt/airflow/src
+    MINIO_ENDPOINT: http://minio:9000
+    MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+    MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    MINIO_BUCKET: retailpulse-raw
+    RETAILPULSE_DATABASE_URL: ${RETAILPULSE_DATABASE_URL:-postgresql://retailpulse:retailpulse@retailpulse-postgres:5432/retailpulse}
+    AIRFLOW_CONN_RETAILPULSE_POSTGRES: ${AIRFLOW_CONN_RETAILPULSE_POSTGRES:-postgresql://retailpulse:retailpulse@retailpulse-postgres:5432/retailpulse}
+    RETAILPULSE_MIGRATIONS_DIR: /opt/airflow/migrations
+    RETAILPULSE_DBT_DIR: /opt/airflow/dbt
+  volumes:
+    - ./airflow/dags:/opt/airflow/dags
+    - ./src:/opt/airflow/src
+    - ./scripts:/opt/airflow/scripts
+    - ./dbt:/opt/airflow/dbt
+    - ./migrations:/opt/airflow/migrations:ro
+    - airflow-logs:/opt/airflow/logs
+  depends_on:
+    airflow-postgres:
+      condition: service_healthy
+    retailpulse-postgres:
+      condition: service_healthy
+    minio:
+      condition: service_healthy
+
+services:
+  airflow-postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  retailpulse-postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${RETAILPULSE_PG_USER:-retailpulse}
+      POSTGRES_PASSWORD: ${RETAILPULSE_PG_PASSWORD:-retailpulse}
+      POSTGRES_DB: ${RETAILPULSE_PG_DB:-retailpulse}
+    ports:
+      - "127.0.0.1:${RETAILPULSE_PG_PORT:-5433}:5432"
+    volumes:
+      - retailpulse-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U retailpulse -d retailpulse"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  minio:
+    image: pgsty/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports:
+      - "127.0.0.1:${MINIO_API_PORT:-19000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-19001}:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /entrypoint
+    command:
+      - bash
+      - -c
+      - |
+        set -euo pipefail
+        airflow db migrate
+        airflow users create \
+          --username $${AIRFLOW_ADMIN_USER:-airflow} \
+          --firstname RetailPulse \
+          --lastname Admin \
+          --role Admin \
+          --email admin@retailpulse.local \
+          --password $${AIRFLOW_ADMIN_PASSWORD:-airflow} || true
+        python -c "
+        import os, boto3
+        from botocore.exceptions import ClientError
+        s3 = boto3.client(
+            's3',
+            endpoint_url=os.environ['MINIO_ENDPOINT'],
+            aws_access_key_id=os.environ['MINIO_ACCESS_KEY'],
+            aws_secret_access_key=os.environ['MINIO_SECRET_KEY'],
+        )
+        bucket = os.environ['MINIO_BUCKET']
+        try:
+            s3.head_bucket(Bucket=bucket)
+        except ClientError:
+            s3.create_bucket(Bucket=bucket)
+        print('Bucket ready:', bucket)
+        "
+        python -c "
+        import os
+        from pathlib import Path
+        from retailpulse.pipeline_runner import apply_migrations, connect_from_dsn
+        conn = connect_from_dsn(os.environ['RETAILPULSE_DATABASE_URL'])
+        try:
+            apply_migrations(conn, Path(os.environ['RETAILPULSE_MIGRATIONS_DIR']))
+        finally:
+            conn.close()
+        print('RetailPulse migrations ready')
+        "
+    restart: "no"
+
+  airflow-webserver:
+    <<: *airflow-common
+    command: webserver
+    ports:
+      - "127.0.0.1:${AIRFLOW_WEBSERVER_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    restart: unless-stopped
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    restart: unless-stopped
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+volumes:
+  airflow-postgres-data:
+  retailpulse-postgres-data:
+  minio-data:
+  airflow-logs:
